@@ -43,6 +43,8 @@
   const statStates = document.getElementById('statStates');
   const statEngine = document.getElementById('statEngine');
   const modelSubtitle = document.getElementById('modelSubtitle');
+  const boardLoading = document.getElementById('boardLoading');
+  const boardLoadingText = document.getElementById('boardLoadingText');
 
   // Audio
   const audio = new window.GomokuAudio();
@@ -104,40 +106,79 @@
       .catch(() => {});
   }
 
+  function setBoardLoading(text, show) {
+    if (!boardLoading) return;
+    if (boardLoadingText && text) boardLoadingText.textContent = text;
+    boardLoading.classList.toggle('hidden', !show);
+  }
+
+  function loadWeightsScriptAsync(onOk, onErr) {
+    const s = document.createElement('script');
+    s.src = 'models/gomoku_az_v1_weights.js';
+    s.async = true;
+    s.onload = () => {
+      if (window.GOMOKU_MODEL_B64) onOk(window.GOMOKU_MODEL_B64);
+      else onErr();
+    };
+    s.onerror = onErr;
+    document.head.appendChild(s);
+  }
+
   function initEngine() {
     detectNativeServer();
-    const b64 = window.GOMOKU_MODEL_B64;
-    if (!b64) {
-      statEngine.textContent = '等待权重文件...';
-      // Try fetching binary if running over HTTP without JS bundle
-      fetch('models/gomoku_az_v1.bin')
-        .then((r) => r.arrayBuffer())
-        .then((buf) => bootWithPayload({ buffer: buf }))
-        .catch(() => {
-          statEngine.textContent = '模型未加载';
-        });
-      return;
-    }
-    // The 560 KB opening book is optional: load it asynchronously so slow mobile
-    // networks never block the board / model from becoming playable.
-    const startWithEngine = (masterBook) => {
+    const startWithPayload = (payload) => {
       if (window.__gomokuEngineBooted) return;
       window.__gomokuEngineBooted = true;
-      bootWithPayload({ b64, masterBook: masterBook || null });
+      bootWithPayload(Object.assign({}, payload, { masterBook: window.GOMOKU_MASTER_BOOK || null }));
     };
-    if (window.GOMOKU_MASTER_BOOK) {
-      startWithEngine(window.GOMOKU_MASTER_BOOK);
+    const fail = (err) => {
+      console.error('Model load failed:', err);
+      statEngine.textContent = '模型加载失败';
+      setBoardLoading('模型加载失败，请刷新重试', true);
+    };
+
+    // Optional opening book: only preload on desktop/fast screens so it never competes
+    // with the 300 KB model download on phones.
+    const isPhone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 700;
+    if (!window.GOMOKU_MASTER_BOOK && !isPhone) {
+      const bs = document.createElement('script');
+      bs.src = 'models/master_opening_book.js';
+      bs.async = true;
+      document.head.appendChild(bs);
+    }
+
+    setBoardLoading('正在加载 V2 神经网络 (302 KB)...', true);
+    statEngine.textContent = '加载神经网络...';
+
+    if (location.protocol === 'file:') {
+      if (window.GOMOKU_MODEL_B64) {
+        startWithPayload({ b64: window.GOMOKU_MODEL_B64 });
+      } else {
+        loadWeightsScriptAsync(
+          (b64) => startWithPayload({ b64 }),
+          () => fail(new Error('local weights script failed'))
+        );
+      }
       return;
     }
-    statEngine.textContent = '加载神经网络...';
-    const bookScript = document.createElement('script');
-    bookScript.src = 'models/master_opening_book.js';
-    bookScript.async = true;
-    bookScript.onload = () => startWithEngine(window.GOMOKU_MASTER_BOOK || null);
-    bookScript.onerror = () => startWithEngine(null);
-    document.head.appendChild(bookScript);
-    // Never wait more than 1.2s for the optional book — start playing immediately.
-    setTimeout(() => startWithEngine(window.GOMOKU_MASTER_BOOK || null), 1200);
+
+    // Over http(s): fetch compact binary asynchronously — page/board renders immediately.
+    fetch('models/gomoku_az_v1.bin', { cache: 'force-cache' })
+      .then((r) => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.arrayBuffer();
+      })
+      .then((buf) => {
+        setBoardLoading('正在初始化 V2 引擎...', true);
+        startWithPayload({ buffer: buf });
+      })
+      .catch(() => {
+        // Fallback for hosts/paths that only expose the JS bundle
+        loadWeightsScriptAsync(
+          (b64) => startWithPayload({ b64 }),
+          () => fail(new Error('binary + js bundle unavailable'))
+        );
+      });
   }
 
   function bootWithPayload(payload) {
@@ -198,6 +239,7 @@
 
   function onEngineReady(paramCount, statusLabel) {
     engineReady = true;
+    setBoardLoading('', false);
     statEngine.textContent = nativeEngine.available
       ? `🚀 C++ ${nativeEngine.threads}线程宗师引擎`
       : statusLabel;

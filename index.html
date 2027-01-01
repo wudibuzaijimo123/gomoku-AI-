@@ -97,6 +97,12 @@
         <!-- Kaya Wood 15x15 Canvas -->
         <div class="board-frame" id="boardFrame">
           <canvas id="boardCanvas" width="720" height="720"></canvas>
+          <div class="board-loading" id="boardLoading">
+            <div class="loading-pill">
+              <span class="spinner"></span>
+              <span id="boardLoadingText">正在加载棋盘...</span>
+            </div>
+          </div>
           <div class="thinking-banner hidden" id="thinkingBanner">
             <span class="spinner"></span>
             <span id="thinkingText">AlphaZero UCB 搜索中...</span>
@@ -272,8 +278,7 @@
     </div>
   </div>
 
-  <!-- Zero-CORS Weights & Meta Bundles (works on both file:// and http://) -->
-  <script src="models/gomoku_az_v1_weights.js"></script>
+  <!-- Meta bundle (small). Model weights are loaded asynchronously to keep mobile responsive. -->
   <script src="models/gomoku_az_meta.js"></script>
   <!-- Core Game & AI Scripts -->
   <script src="js/openings.js"></script>
