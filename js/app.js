@@ -46,8 +46,10 @@
   const boardLoading = document.getElementById('boardLoading');
   const boardLoadingText = document.getElementById('boardLoadingText');
 
-  // Audio
-  const audio = new window.GomokuAudio();
+  // Audio (guard: never let a missing/blocked audio.js break the board rendering)
+  const NOOP_AUDIO = { muted: true, volume: 0, unlock() {}, setVolume() {}, playStone() {}, playWin() {}, playTick() {} };
+  let audio = NOOP_AUDIO;
+  try { if (window.GomokuAudio) audio = new window.GomokuAudio(); } catch (e) { audio = NOOP_AUDIO; }
   const SOUND_PREF_KEY = 'gomoku_sound_v1';
   try {
     const savedSound = JSON.parse(localStorage.getItem(SOUND_PREF_KEY) || 'null');
@@ -114,7 +116,7 @@
 
   function loadWeightsScriptAsync(onOk, onErr) {
     const s = document.createElement('script');
-    s.src = 'models/gomoku_az_v1_weights.js';
+    s.src = 'models/gomoku_az_v1_weights.js?v=14';
     s.async = true;
     s.onload = () => {
       if (window.GOMOKU_MODEL_B64) onOk(window.GOMOKU_MODEL_B64);
@@ -142,7 +144,7 @@
     const isPhone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 700;
     if (!window.GOMOKU_MASTER_BOOK && !isPhone) {
       const bs = document.createElement('script');
-      bs.src = 'models/master_opening_book.js';
+      bs.src = 'models/master_opening_book.js?v=14';
       bs.async = true;
       document.head.appendChild(bs);
     }
@@ -163,7 +165,7 @@
     }
 
     // Over http(s): fetch compact binary asynchronously — page/board renders immediately.
-    fetch('models/gomoku_az_v1.bin', { cache: 'force-cache' })
+    fetch('models/gomoku_az_v1.bin?v=14', { cache: 'force-cache' })
       .then((r) => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.arrayBuffer();
@@ -615,7 +617,7 @@
   function updateHUD() {
     // Opening Recognition (D4 Symmetry-Invariant!)
     const cellsOnly = history.map((h) => h.cell);
-    const recognized = window.GomokuOpenings.recognizeOpening(cellsOnly);
+    const recognized = window.GomokuOpenings ? window.GomokuOpenings.recognizeOpening(cellsOnly) : null;
     if (recognized) {
       openingText.textContent = `${recognized.cat} · ${recognized.name} (${recognized.en}) [${recognized.eval}] — ${recognized.desc}`;
     } else if (history.length === 0) {
@@ -837,7 +839,7 @@
     hintCell = -1;
     audio.playStone(p === 1);
 
-    const line = window.GomokuMCTS.findWinLine(board, cell, p, renjuMode);
+    const line = window.GomokuMCTS ? window.GomokuMCTS.findWinLine(board, cell, p, renjuMode) : null;
     if (line) {
       gameOver = true;
       winLine = line;
@@ -934,7 +936,7 @@
       ponderText.textContent = '后台预推演待命（中/高级难度在您思考时自动提前推演上万种变化）';
       return;
     }
-    const preset = window.GomokuMCTS.DIFFICULTY_PRESETS[difficulty];
+    const preset = window.GomokuMCTS && window.GomokuMCTS.DIFFICULTY_PRESETS ? window.GomokuMCTS.DIFFICULTY_PRESETS[difficulty] : null;
     if (!preset || !preset.allowPonder) {
       ponderText.textContent = '当前为初级难度（已关闭后台预推演）';
       return;
@@ -982,7 +984,8 @@
 
     stopPondering();
     aiBusy = true;
-    const preset = window.GomokuMCTS.DIFFICULTY_PRESETS[difficulty];
+    const mctsApi = window.GomokuMCTS || {};
+    const preset = (mctsApi.DIFFICULTY_PRESETS && mctsApi.DIFFICULTY_PRESETS[difficulty]) || { label: difficulty };
     updateThinkingUI(true, `${preset.label} · 万级 UCB 推演中...`);
 
     const boardSnap = new Uint8Array(board);
@@ -1112,7 +1115,8 @@
     if (!engineReady || gameOver || aiBusy) return;
     stopPondering();
     aiBusy = true;
-    const hintPreset = window.GomokuMCTS.DIFFICULTY_PRESETS[difficulty] || window.GomokuMCTS.DIFFICULTY_PRESETS.hard;
+    const mctsPresets = (window.GomokuMCTS && window.GomokuMCTS.DIFFICULTY_PRESETS) || {};
+    const hintPreset = mctsPresets[difficulty] || mctsPresets.hard || { label: 'AI' };
     updateThinkingUI(true, `${hintPreset.label} · AI 支招分析中...`);
     const boardSnap = new Uint8Array(board);
     const lastMv = history.length > 0 ? history[history.length - 1].cell : -1;
