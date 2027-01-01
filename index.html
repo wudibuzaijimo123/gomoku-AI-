@@ -16,7 +16,13 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=14" />
+  <style>
+    /* Critical inline styles: loading overlay must position/hide correctly even if CSS is stale */
+    #boardLoading { position: absolute; inset: 8px; display: flex; align-items: center; justify-content: center; z-index: 6; pointer-events: none; }
+    #boardLoading.hidden { display: none !important; }
+    #boardLoading .loading-pill { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(15,19,26,.88); border: 1px solid rgba(226,183,110,.45); color: #e2b76e; font-size: 12.5px; font-weight: 600; }
+  </style>
+  <link rel="stylesheet" href="style.css?v=15" />
   <script>
     // Mobile zoom lock: fast taps on stones/buttons must never double-tap or pinch zoom the page.
     (function () {
@@ -185,7 +191,7 @@
             </button>
             <button class="diff-btn" data-diff="medium">
               <span class="diff-name">中级</span>
-              <span class="diff-sub">阵法棋手 · 3600次UCB</span>
+              <span class="diff-sub">阵法棋手 · 4000次UCB</span>
             </button>
             <button class="diff-btn active" data-diff="hard">
               <span class="diff-name">高级</span>
@@ -279,13 +285,13 @@
   </div>
 
   <!-- Meta bundle (small). Model weights are loaded asynchronously to keep mobile responsive. -->
-  <script src="models/gomoku_az_meta.js?v=14"></script>
+  <script src="models/gomoku_az_meta.js?v=15"></script>
   <!-- Core Game & AI Scripts -->
-  <script src="js/openings.js?v=14"></script>
-  <script src="js/renju_rules.js?v=14"></script>
-  <script src="js/nn_inference.js?v=14"></script>
-  <script src="js/mcts_ucb.js?v=14"></script>
-  <script src="js/audio.js?v=14"></script>
-  <script src="js/app.js?v=14"></script>
+  <script src="js/openings.js?v=15"></script>
+  <script src="js/renju_rules.js?v=15"></script>
+  <script src="js/nn_inference.js?v=15"></script>
+  <script src="js/mcts_ucb.js?v=15"></script>
+  <script src="js/audio.js?v=15"></script>
+  <script src="js/app.js?v=15"></script>
 </body>
 </html>

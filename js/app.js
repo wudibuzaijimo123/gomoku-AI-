@@ -116,7 +116,7 @@
 
   function loadWeightsScriptAsync(onOk, onErr) {
     const s = document.createElement('script');
-    s.src = 'models/gomoku_az_v1_weights.js?v=14';
+    s.src = 'models/gomoku_az_v1_weights.js?v=15';
     s.async = true;
     s.onload = () => {
       if (window.GOMOKU_MODEL_B64) onOk(window.GOMOKU_MODEL_B64);
@@ -144,7 +144,7 @@
     const isPhone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 700;
     if (!window.GOMOKU_MASTER_BOOK && !isPhone) {
       const bs = document.createElement('script');
-      bs.src = 'models/master_opening_book.js?v=14';
+      bs.src = 'models/master_opening_book.js?v=15';
       bs.async = true;
       document.head.appendChild(bs);
     }
@@ -165,7 +165,7 @@
     }
 
     // Over http(s): fetch compact binary asynchronously — page/board renders immediately.
-    fetch('models/gomoku_az_v1.bin?v=14', { cache: 'force-cache' })
+    fetch('models/gomoku_az_v1.bin?v=15', { cache: 'force-cache' })
       .then((r) => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.arrayBuffer();
@@ -1030,7 +1030,12 @@
           };
           updateUCBTable(res.candidates, reasonMap[res.reason] || `${res.sims.toLocaleString()} 节点 · ${res.elapsedMs}ms`, currentPlayer);
           ponderText.textContent = `上步实测：共推演 ${res.sims.toLocaleString()} 种变化${reuseTxt} · 神经评估 ${res.nnEvals || 0} 次`;
-          placeStone(res.bestMove, true);
+          let selfPlayMove = res.bestMove;
+          // AI-vs-AI only: small opening/early-game exploration so self-play produces varied games
+          if (mode === 'ai_vs_ai' && history.length < 10 && res.reason !== 'IMMEDIATE_WIN' && res.reason !== 'VCF_KILL' && res.reason !== 'VCT_KILL' && res.candidates && res.candidates.length > 1) {
+            if (Math.random() < 0.32) selfPlayMove = res.candidates[1].cell;
+          }
+          placeStone(selfPlayMove, true);
         }
       );
     }, delay);
@@ -1056,6 +1061,14 @@
     hintCell = -1;
     blackWinRate = 0.5;
     winRateHistory = [0.5];
+
+    // AI-vs-AI: start from a random official RIF opening (3 moves) so every self-play
+    // game is different instead of replaying one deterministic black-win line.
+    if ((!presetCells || presetCells.length === 0) && mode === 'ai_vs_ai' && window.GomokuOpenings && window.GomokuOpenings.OFFICIAL_26) {
+      const pool = window.GomokuOpenings.OFFICIAL_26;
+      const chosen = pool[Math.floor(Math.random() * pool.length)];
+      if (chosen && chosen.cells && chosen.cells.length >= 3) presetCells = chosen.cells.slice(0, 3);
+    }
 
     if (presetCells && presetCells.length > 0) {
       for (const cell of presetCells) {
@@ -1115,9 +1128,7 @@
     if (!engineReady || gameOver || aiBusy) return;
     stopPondering();
     aiBusy = true;
-    const mctsPresets = (window.GomokuMCTS && window.GomokuMCTS.DIFFICULTY_PRESETS) || {};
-    const hintPreset = mctsPresets[difficulty] || mctsPresets.hard || { label: 'AI' };
-    updateThinkingUI(true, `${hintPreset.label} · AI 支招分析中...`);
+    updateThinkingUI(true, 'AlphaZero 宗师级 AI 支招分析中...');
     const boardSnap = new Uint8Array(board);
     const lastMv = history.length > 0 ? history[history.length - 1].cell : -1;
 
@@ -1125,7 +1136,7 @@
       boardSnap,
       currentPlayer,
       lastMv,
-      difficulty,
+      'hard',
       history.length,
       (prog) => {
         blackWinRate = prog.blackWinRate;
