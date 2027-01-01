@@ -85,7 +85,34 @@
 
   // Offscreen cached Kaya wood board background
   let woodCache = null;
-  let boardMetrics = { size: 720, pad: 44, step: 45.14 };
+  let boardMetrics = { size: 720, pad: 44, step: 45.14, n: 15 };
+  let boardN = 15;      // logical board size: 15 (pro) or 11 (casual)
+  let boardOff = 0;     // internal 15x15 offset: 0 for 15, 2 for centered 11x11
+  let woodCacheN = 15;
+
+  function cellToXY(cell) {
+    const r = ((cell / BSIZE) | 0) - boardOff;
+    const c = (cell % BSIZE) - boardOff;
+    return [boardMetrics.pad + c * boardMetrics.step, boardMetrics.pad + r * boardMetrics.step];
+  }
+
+  function displayAlg(cell) {
+    const r = ((cell / BSIZE) | 0) - boardOff;
+    const c = (cell % BSIZE) - boardOff;
+    return String.fromCharCode(65 + c) + String(boardN - r);
+  }
+
+  function fillActiveBoard() {
+    if (boardN === 15) {
+      board.fill(0);
+      return;
+    }
+    // 3 = wall (blocked cell): engine treats non-zero as unavailable and pattern evaluators ignore it as a stone
+    board.fill(3);
+    for (let r = boardOff; r < boardOff + boardN; r++) {
+      for (let c = boardOff; c < boardOff + boardN; c++) board[r * BSIZE + c] = 0;
+    }
+  }
 
   // AI Engine Bridge (1st: Local Native C++17 16-Thread Pro Server /api/search; 2nd: Web Worker; 3rd: Local JS)
   let nativeEngine = { available: false, params: 0, threads: 0 };
@@ -116,7 +143,7 @@
 
   function loadWeightsScriptAsync(onOk, onErr) {
     const s = document.createElement('script');
-    s.src = 'models/gomoku_az_v1_weights.js?v=15';
+    s.src = 'models/gomoku_az_v1_weights.js?v=16';
     s.async = true;
     s.onload = () => {
       if (window.GOMOKU_MODEL_B64) onOk(window.GOMOKU_MODEL_B64);
@@ -144,7 +171,7 @@
     const isPhone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 700;
     if (!window.GOMOKU_MASTER_BOOK && !isPhone) {
       const bs = document.createElement('script');
-      bs.src = 'models/master_opening_book.js?v=15';
+      bs.src = 'models/master_opening_book.js?v=16';
       bs.async = true;
       document.head.appendChild(bs);
     }
@@ -165,7 +192,7 @@
     }
 
     // Over http(s): fetch compact binary asynchronously — page/board renders immediately.
-    fetch('models/gomoku_az_v1.bin?v=15', { cache: 'force-cache' })
+    fetch('models/gomoku_az_v1.bin?v=16', { cache: 'force-cache' })
       .then((r) => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.arrayBuffer();
@@ -255,7 +282,7 @@
     const id = ++searchSeq;
 
     // Prefer Native C++17 16-Thread Pro Engine (4,000+ CNN evals & 58,000+ UCB sims & 13-ply VCT in ~1.3s!)
-    if (nativeEngine.available && (diffKey === 'hard' || diffKey === 'medium')) {
+    if (nativeEngine.available && boardN === 15 && (diffKey === 'hard' || diffKey === 'medium')) {
       const timeMs = diffKey === 'hard' ? 2200 : 850;
       fetch('/api/search', {
         method: 'POST',
@@ -300,10 +327,10 @@
         lastMove,
         difficulty: diffKey,
         plyCount,
-        renjuMode,
+        renjuMode: boardN === 15 && renjuMode,
       });
     } else if (localMCTS) {
-      localMCTS.setRenjuMode(renjuMode);
+      localMCTS.setRenjuMode(boardN === 15 && renjuMode);
       // Run asynchronously on next paint tick so thinking banner renders cleanly
       setTimeout(() => {
         if (id !== searchSeq) return;
@@ -348,64 +375,69 @@
     }
     g.restore();
 
+    const n = boardN;
     const pad = Math.round(pxSize * 0.068);
-    const step = (pxSize - pad * 2) / (BSIZE - 1);
+    const step = (pxSize - pad * 2) / (n - 1);
 
     // Grid lines
     g.strokeStyle = 'rgba(42, 26, 10, 0.78)';
     g.lineWidth = Math.max(1, pxSize / 620);
-    for (let i = 0; i < BSIZE; i++) {
+    for (let i = 0; i < n; i++) {
       const pos = pad + i * step;
       // Horizontal
       g.beginPath();
       g.moveTo(pad, pos);
-      g.lineTo(pad + (BSIZE - 1) * step, pos);
+      g.lineTo(pad + (n - 1) * step, pos);
       g.stroke();
       // Vertical
       g.beginPath();
       g.moveTo(pos, pad);
-      g.lineTo(pos, pad + (BSIZE - 1) * step);
+      g.lineTo(pos, pad + (n - 1) * step);
       g.stroke();
     }
 
     // Slightly thicker outer border
     g.lineWidth = Math.max(1.8, pxSize / 360);
-    g.strokeRect(pad, pad, (BSIZE - 1) * step, (BSIZE - 1) * step);
+    g.strokeRect(pad, pad, (n - 1) * step, (n - 1) * step);
 
-    // Star points (Hoshi + Tengen)
+    // Star points: 15x15 = 5 hoshi, 11x11 = 4 corner hoshi
     g.fillStyle = '#2a1a0a';
     const starR = Math.max(3, step * 0.11);
-    for (const [sr, sc] of STAR_POINTS) {
+    const stars = n === 11
+      ? [[2, 2], [2, 8], [8, 2], [8, 8]]
+      : STAR_POINTS;
+    for (const [sr, sc] of stars) {
       g.beginPath();
       g.arc(pad + sc * step, pad + sr * step, starR, 0, Math.PI * 2);
       g.fill();
     }
 
-    // Algebraic coordinates (A-O, 1-15)
+    // Algebraic coordinates (A-O/1-15 or A-K/1-11)
     g.fillStyle = 'rgba(48, 28, 10, 0.72)';
     const fontSize = Math.max(10, Math.round(step * 0.28));
     g.font = `600 ${fontSize}px Consolas, monospace`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    for (let i = 0; i < BSIZE; i++) {
+    for (let i = 0; i < n; i++) {
       const pos = pad + i * step;
       const colChar = String.fromCharCode(65 + i);
-      const rowNum = String(15 - i);
+      const rowNum = String(n - i);
       g.fillText(colChar, pos, pad * 0.44);
       g.fillText(colChar, pos, pxSize - pad * 0.44);
       g.fillText(rowNum, pad * 0.44, pos);
       g.fillText(rowNum, pxSize - pad * 0.44, pos);
     }
 
-    boardMetrics = { size: pxSize, pad, step };
+    boardMetrics = { size: pxSize, pad, step, n };
     woodCache = c;
+    woodCacheN = n;
   }
 
   function resizeBoard() {
     const rect = canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const px = Math.max(360, Math.round(rect.width * dpr));
-    if (canvas.width !== px || canvas.height !== px || !woodCache) {
+    if (canvas.width !== px || canvas.height !== px || !woodCache || woodCacheN !== boardN) {
       canvas.width = px;
       canvas.height = px;
       buildWoodCache(px);
@@ -461,10 +493,7 @@
       const maxVisits = Math.max(1, topShow[0].visits);
       topShow.forEach((cand, idx) => {
         if (board[cand.cell] !== 0) return;
-        const r = (cand.cell / BSIZE) | 0;
-        const c = cand.cell % BSIZE;
-        const x = pad + c * step;
-        const y = pad + r * step;
+        const [x, y] = cellToXY(cand.cell);
         const intensity = Math.max(0.25, cand.visits / maxVisits);
         const isBest = idx === 0;
 
@@ -495,10 +524,7 @@
     if (renjuMode && showForbiddenMarks && !gameOver && currentPlayer === 1 && forbiddenMap.size > 0) {
       forbiddenMap.forEach((reason, cell) => {
         if (board[cell] !== 0) return;
-        const r = (cell / BSIZE) | 0;
-        const c = cell % BSIZE;
-        const x = pad + c * step;
-        const y = pad + r * step;
+        const [x, y] = cellToXY(cell);
         ctx.save();
         ctx.beginPath();
         ctx.arc(x, y, stoneR * 0.54, 0, Math.PI * 2);
@@ -518,10 +544,7 @@
 
     // 2b. Hint Highlight Ring
     if (hintCell >= 0 && board[hintCell] === 0 && !gameOver) {
-      const r = (hintCell / BSIZE) | 0;
-      const c = hintCell % BSIZE;
-      const x = pad + c * step;
-      const y = pad + r * step;
+      const [x, y] = cellToXY(hintCell);
       ctx.save();
       ctx.beginPath();
       ctx.arc(x, y, stoneR * 0.96, 0, Math.PI * 2);
@@ -534,9 +557,8 @@
     // 3. Hover Ghost Preview (when human's turn)
     if (hoverCell >= 0 && board[hoverCell] === 0 && !gameOver && isHumanTurn() && !aiBusy) {
       if (!(renjuMode && showForbiddenMarks && currentPlayer === 1 && forbiddenMap.has(hoverCell))) {
-        const r = (hoverCell / BSIZE) | 0;
-        const c = hoverCell % BSIZE;
-        drawStone(pad + c * step, pad + r * step, stoneR, currentPlayer === 1, 0.42);
+        const [hx, hy] = cellToXY(hoverCell);
+        drawStone(hx, hy, stoneR, currentPlayer === 1, 0.42);
       }
     }
 
@@ -544,10 +566,7 @@
     const lastEntry = history.length > 0 ? history[history.length - 1] : null;
     for (let i = 0; i < history.length; i++) {
       const { cell, player } = history[i];
-      const r = (cell / BSIZE) | 0;
-      const c = cell % BSIZE;
-      const x = pad + c * step;
-      const y = pad + r * step;
+      const [x, y] = cellToXY(cell);
       drawStone(x, y, stoneR, player === 1);
 
       if (showNums) {
@@ -576,10 +595,8 @@
     if (winLine && winLine.length >= 5) {
       const first = winLine[0];
       const last = winLine[winLine.length - 1];
-      const x1 = pad + (first % BSIZE) * step;
-      const y1 = pad + ((first / BSIZE) | 0) * step;
-      const x2 = pad + (last % BSIZE) * step;
-      const y2 = pad + ((last / BSIZE) | 0) * step;
+      const [x1, y1] = cellToXY(first);
+      const [x2, y2] = cellToXY(last);
 
       ctx.save();
       ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
@@ -593,8 +610,7 @@
       ctx.stroke();
 
       for (const cell of winLine) {
-        const cx = pad + (cell % BSIZE) * step;
-        const cy = pad + ((cell / BSIZE) | 0) * step;
+        const [cx, cy] = cellToXY(cell);
         ctx.beginPath();
         ctx.arc(cx, cy, stoneR * 0.98, 0, Math.PI * 2);
         ctx.lineWidth = Math.max(2.5, step * 0.07);
@@ -615,10 +631,12 @@
   }
 
   function updateHUD() {
-    // Opening Recognition (D4 Symmetry-Invariant!)
+    // Opening Recognition (D4 Symmetry-Invariant!) — only for the 15x15 pro board
     const cellsOnly = history.map((h) => h.cell);
-    const recognized = window.GomokuOpenings ? window.GomokuOpenings.recognizeOpening(cellsOnly) : null;
-    if (recognized) {
+    const recognized = (boardN === 15 && window.GomokuOpenings) ? window.GomokuOpenings.recognizeOpening(cellsOnly) : null;
+    if (boardN === 11) {
+      openingText.textContent = `11×11 休闲棋盘 · 无禁手 · 五子连珠即胜 · 已下 ${history.length} 手`;
+    } else if (recognized) {
       openingText.textContent = `${recognized.cat} · ${recognized.name} (${recognized.en}) [${recognized.eval}] — ${recognized.desc}`;
     } else if (history.length === 0) {
       openingText.textContent = '等待开局 · 点击“阵法图谱”可一键摆出 26 开局与八卦/梅花阵';
@@ -658,7 +676,7 @@
     // Pro Tournament 3rd-Move Swap availability (after move 3, before move 4, in Renju mode)
     const btnSwap3 = document.getElementById('btnSwap3');
     if (btnSwap3) {
-      const canSwap = renjuMode && !gameOver && !swap3Used && history.length === 3 && mode !== 'ai_vs_ai';
+      const canSwap = boardN === 15 && renjuMode && !gameOver && !swap3Used && history.length === 3 && mode !== 'ai_vs_ai';
       btnSwap3.classList.toggle('hidden', !canSwap);
     }
 
@@ -669,7 +687,7 @@
     } else {
       const sideName = currentPlayer === 1 ? '黑方' : '白方';
       const who = isHumanTurn() ? '玩家' : 'AI';
-      const ruleTag = renjuMode ? (currentPlayer === 1 ? '·有禁手' : '·可抓禁') : '·无禁手';
+      const ruleTag = boardN === 11 ? '·休闲' : (renjuMode ? (currentPlayer === 1 ? '·有禁手' : '·可抓禁') : '·无禁手');
       turnStatusTxt.textContent = `${sideName}(${who}${ruleTag}) · 第 ${history.length + 1} 手`;
     }
   }
@@ -772,7 +790,7 @@
       .map(
         (c) =>
           `<tr>
-            <td>${c.alg}</td>
+            <td>${displayAlg(c.cell)}</td>
             <td>${c.visits}</td>
             <td>${(c.prior * 100).toFixed(1)}%</td>
             <td>${c.q >= 0 ? '+' : ''}${c.q.toFixed(2)}</td>
@@ -793,7 +811,7 @@
   }
 
   function refreshForbiddenMap() {
-    if (renjuMode && !gameOver && currentPlayer === 1 && window.GomokuRenju) {
+    if (boardN === 15 && renjuMode && !gameOver && currentPlayer === 1 && window.GomokuRenju) {
       forbiddenMap = window.GomokuRenju.getAllForbiddenMoves(board);
     } else {
       forbiddenMap = new Map();
@@ -804,8 +822,8 @@
     if (gameOver || cell < 0 || cell >= CELLS || board[cell] !== 0) return false;
 
     const p = currentPlayer;
-    // Enforce Official RIF Black Forbidden Move Rule!
-    if (renjuMode && p === 1 && window.GomokuRenju) {
+    // Enforce Official RIF Black Forbidden Move Rule! (15x15 pro board only)
+    if (boardN === 15 && renjuMode && p === 1 && window.GomokuRenju) {
       const fCode = window.GomokuRenju.checkForbiddenMove(board, cell);
       if (fCode) {
         const fLabel = window.GomokuRenju.forbiddenLabel(fCode);
@@ -839,7 +857,7 @@
     hintCell = -1;
     audio.playStone(p === 1);
 
-    const line = window.GomokuMCTS ? window.GomokuMCTS.findWinLine(board, cell, p, renjuMode) : null;
+    const line = window.GomokuMCTS ? window.GomokuMCTS.findWinLine(board, cell, p, boardN === 15 && renjuMode) : null;
     if (line) {
       gameOver = true;
       winLine = line;
@@ -851,7 +869,7 @@
       return true;
     }
 
-    if (history.length >= CELLS) {
+    if (history.length >= boardN * boardN) {
       gameOver = true;
       forbiddenMap = new Map();
       blackWinRate = 0.5;
@@ -953,10 +971,10 @@
         player: currentPlayer,
         lastMove: lastMv,
         difficulty,
-        renjuMode,
+        renjuMode: boardN === 15 && renjuMode,
       });
     } else if (localMCTS) {
-      localMCTS.setRenjuMode(renjuMode);
+      localMCTS.setRenjuMode(boardN === 15 && renjuMode);
       const tick = () => {
         if (id !== ponderSeq || gameOver || !isHumanTurn() || aiBusy) return;
         const st = localMCTS.ponderStep(boardSnap, currentPlayer, lastMv, difficulty, 280);
@@ -1051,7 +1069,7 @@
     updateThinkingUI(false);
     resultOverlay.classList.add('hidden');
 
-    board.fill(0);
+    fillActiveBoard();
     history = [];
     currentPlayer = 1;
     gameOver = false;
@@ -1064,13 +1082,13 @@
 
     // AI-vs-AI: start from a random official RIF opening (3 moves) so every self-play
     // game is different instead of replaying one deterministic black-win line.
-    if ((!presetCells || presetCells.length === 0) && mode === 'ai_vs_ai' && window.GomokuOpenings && window.GomokuOpenings.OFFICIAL_26) {
+    if (boardN === 15 && (!presetCells || presetCells.length === 0) && mode === 'ai_vs_ai' && window.GomokuOpenings && window.GomokuOpenings.OFFICIAL_26) {
       const pool = window.GomokuOpenings.OFFICIAL_26;
       const chosen = pool[Math.floor(Math.random() * pool.length)];
       if (chosen && chosen.cells && chosen.cells.length >= 3) presetCells = chosen.cells.slice(0, 3);
     }
 
-    if (presetCells && presetCells.length > 0) {
+    if (boardN === 15 && presetCells && presetCells.length > 0) {
       for (const cell of presetCells) {
         if (board[cell] === 0) {
           board[cell] = currentPlayer;
@@ -1152,7 +1170,7 @@
         blackWinRate = res.blackWinRate;
         lastCandidates = res.candidates || [];
         hintCell = res.bestMove;
-        const alg = window.GomokuOpenings.cellToAlg(res.bestMove);
+        const alg = displayAlg(res.bestMove);
         updateUCBTable(res.candidates, `推荐落点 ${alg} (${res.sims.toLocaleString()}次UCB)`, currentPlayer);
         updateHUD();
         drawBoard();
@@ -1173,10 +1191,10 @@
     const { pad, step } = boardMetrics;
     const c = Math.round((x - pad) / step);
     const r = Math.round((y - pad) / step);
-    if (r < 0 || r >= BSIZE || c < 0 || c >= BSIZE) return -1;
+    if (r < 0 || r >= boardN || c < 0 || c >= boardN) return -1;
     const dist = Math.hypot(x - (pad + c * step), y - (pad + r * step));
     if (dist > step * 0.48) return -1;
-    return r * BSIZE + c;
+    return (r + boardOff) * BSIZE + (c + boardOff);
   }
 
   canvas.addEventListener('pointermove', (ev) => {
@@ -1327,6 +1345,38 @@
     e.currentTarget.classList.toggle('active', showNums);
     drawBoard();
   });
+
+  const btnBoardMode = document.getElementById('btnBoardMode');
+  function applyBoardModeUI() {
+    if (btnBoardMode) {
+      btnBoardMode.textContent = boardN === 11 ? '棋盘 11×11' : '棋盘 15×15';
+      btnBoardMode.classList.toggle('active', boardN === 11);
+    }
+    const ruleRow = document.querySelector('.rule-row');
+    const quickRow = document.querySelector('.quick-formations');
+    if (ruleRow) ruleRow.classList.toggle('hidden', boardN === 11);
+    if (quickRow) quickRow.classList.toggle('hidden', boardN === 11);
+    const sub = document.getElementById('renjuSubRow');
+    if (sub) sub.classList.toggle('hidden', boardN === 11 || !renjuMode);
+  }
+  if (btnBoardMode) {
+    btnBoardMode.addEventListener('click', () => {
+      boardN = boardN === 15 ? 11 : 15;
+      boardOff = (15 - boardN) >> 1;
+      renjuMode = boardN === 15; // 15x15 defaults to RIF pro; 11x11 casual freestyle
+      document.querySelectorAll('.rule-row .rule-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-rule') === (renjuMode ? 'renju' : 'freestyle'));
+      });
+      if (worker) worker.postMessage({ type: 'set_rules', renjuMode });
+      if (localMCTS) localMCTS.setRenjuMode(renjuMode);
+      applyBoardModeUI();
+      audio.unlock();
+      audio.playStone(true);
+      resizeBoard();
+      resetGame();
+    });
+  }
+  applyBoardModeUI();
 
   // Unlock mobile AudioContext on the very first real user gesture
   ['pointerdown', 'touchstart', 'touchend', 'pointerup', 'click'].forEach((evt) => {

@@ -22,7 +22,7 @@
     #boardLoading.hidden { display: none !important; }
     #boardLoading .loading-pill { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: rgba(15,19,26,.88); border: 1px solid rgba(226,183,110,.45); color: #e2b76e; font-size: 12.5px; font-weight: 600; }
   </style>
-  <link rel="stylesheet" href="style.css?v=15" />
+  <link rel="stylesheet" href="style.css?v=16" />
   <script>
     // Mobile zoom lock: fast taps on stones/buttons must never double-tap or pinch zoom the page.
     (function () {
@@ -133,6 +133,7 @@
           <button class="btn-secondary" id="btnHint">AI 支招</button>
           <button class="btn-toggle" id="btnToggleUCB" title="在棋盘上显示/隐藏候选落点圆圈">选点热图</button>
           <button class="btn-toggle" id="btnToggleNums">手数</button>
+          <button class="btn-toggle" id="btnBoardMode" title="切换棋盘：15×15 职业棋盘（RIF）/ 11×11 休闲棋盘">棋盘 15×15</button>
         </div>
       </section>
 
@@ -285,13 +286,13 @@
   </div>
 
   <!-- Meta bundle (small). Model weights are loaded asynchronously to keep mobile responsive. -->
-  <script src="models/gomoku_az_meta.js?v=15"></script>
+  <script src="models/gomoku_az_meta.js?v=16"></script>
   <!-- Core Game & AI Scripts -->
-  <script src="js/openings.js?v=15"></script>
-  <script src="js/renju_rules.js?v=15"></script>
-  <script src="js/nn_inference.js?v=15"></script>
-  <script src="js/mcts_ucb.js?v=15"></script>
-  <script src="js/audio.js?v=15"></script>
-  <script src="js/app.js?v=15"></script>
+  <script src="js/openings.js?v=16"></script>
+  <script src="js/renju_rules.js?v=16"></script>
+  <script src="js/nn_inference.js?v=16"></script>
+  <script src="js/mcts_ucb.js?v=16"></script>
+  <script src="js/audio.js?v=16"></script>
+  <script src="js/app.js?v=16"></script>
 </body>
 </html>

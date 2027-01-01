@@ -380,7 +380,7 @@
     // Bounding box of stones +/- 2 for blazing speed
     let rMin = 14, rMax = 0, cMin = 14, cMax = 0, any = false;
     for (let i = 0; i < CELLS; i++) {
-      if (board[i] !== 0) {
+      if (board[i] === 1 || board[i] === 2) {
         const r = (i / BSIZE) | 0;
         const c = i - r * BSIZE;
         if (r < rMin) rMin = r;
@@ -421,7 +421,7 @@
         for (let nr = nr0; nr <= nr1 && !near; nr++) {
           const nOff = nr * BSIZE;
           for (let nc = nc0; nc <= nc1; nc++) {
-            if (board[nOff + nc] !== 0) { near = true; break; }
+            if (board[nOff + nc] === 1 || board[nOff + nc] === 2) { near = true; break; }
           }
         }
         if (!near) continue;
@@ -677,7 +677,7 @@
       }
       if (cands.length === 0) {
         let anyStone = false;
-        for (let i = 0; i < CELLS; i++) if (board[i] !== 0) { anyStone = true; break; }
+        for (let i = 0; i < CELLS; i++) if (board[i] === 1 || board[i] === 2) { anyStone = true; break; }
         if (!anyStone) {
           for (let r = 5; r <= 9; r++) {
             for (let c = 5; c <= 9; c++) {
@@ -698,7 +698,7 @@
             for (let nr = nr0; nr <= nr1 && !near; nr++) {
               const nOff = nr * BSIZE;
               for (let nc = nc0; nc <= nc1; nc++) {
-                if (board[nOff + nc] !== 0) { near = true; break; }
+                if (board[nOff + nc] === 1 || board[nOff + nc] === 2) { near = true; break; }
               }
             }
             if (near && !isForbiddenFor(board, i, player, renju)) {
@@ -938,7 +938,7 @@
       const opp = rootPlayer === 1 ? 2 : 1;
 
       let stoneCount = 0;
-      for (let i = 0; i < CELLS; i++) if (rootBoard[i] !== 0) stoneCount++;
+      for (let i = 0; i < CELLS; i++) if (rootBoard[i] === 1 || rootBoard[i] === 2) stoneCount++;
       if (stoneCount === 0) {
         const rootV = this.net.forward(rootBoard, rootPlayer, -1, this.probsBuf);
         return {
