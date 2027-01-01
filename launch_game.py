@@ -189,21 +189,28 @@ def main():
 
     if not no_open:
         browser = find_app_browser()
+        opened = False
         if browser:
             try:
-                proc = subprocess.Popen([browser, f"--app={url}", "--window-size=1260,860"])
-                proc.wait()
-                ENGINE.close()
-                server.shutdown()
-                return
+                # Do not wait on this process: if Edge/Chrome is already running, the new
+                # launcher process hands the URL to the existing browser and exits at once.
+                # Waiting here would shut the server down before the page even loads.
+                subprocess.Popen([browser, f"--app={url}", "--window-size=1260,860"])
+                opened = True
+            except Exception:
+                opened = False
+        if not opened:
+            try:
+                webbrowser.open(url)
             except Exception:
                 pass
-        webbrowser.open(url)
 
     try:
         while True:
-            time.sleep(1)
+            time.sleep(0.5)
     except KeyboardInterrupt:
+        pass
+    finally:
         ENGINE.close()
         server.shutdown()
 
