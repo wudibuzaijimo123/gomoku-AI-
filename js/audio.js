@@ -12,6 +12,7 @@
     constructor() {
       this.ctx = null;
       this.muted = false;
+      this.volume = 0.85;
       this._warmed = false;
       this._html = null;
     }
@@ -50,6 +51,13 @@
       return ctx;
     }
 
+    setVolume(v) {
+      v = Number(v);
+      if (!isFinite(v)) return;
+      this.volume = Math.max(0, Math.min(1, v));
+      if (this._html) this._html.volume = this.volume;
+    }
+
     ensure() {
       if (this.muted) return null;
       return this.unlock();
@@ -68,7 +76,7 @@
           a.setAttribute('data-src', src);
         }
         a.currentTime = 0;
-        a.volume = 0.95;
+        a.volume = this.volume;
         var p = a.play();
         if (p && p.catch) {
           p.catch(function () {
@@ -84,6 +92,7 @@
     }
 
     _playStoneWeb(ctx, isBlack) {
+      var vol = this.volume;
       var now = ctx.currentTime + 0.015;
       try {
         // 1. Short filtered noise burst (stone-on-wood impact click)
@@ -101,7 +110,7 @@
         bp.frequency.setValueAtTime(isBlack ? 1050 : 1350, now);
         bp.Q.setValueAtTime(2.2, now);
         var nGain = ctx.createGain();
-        nGain.gain.setValueAtTime(0.55, now);
+        nGain.gain.setValueAtTime(0.55 * vol, now);
         nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
         noise.connect(bp); bp.connect(nGain); nGain.connect(ctx.destination);
         noise.start(now);
@@ -113,7 +122,7 @@
         osc.frequency.setValueAtTime(baseFreq, now);
         osc.frequency.exponentialRampToValueAtTime(85, now + 0.075);
         var oGain = ctx.createGain();
-        oGain.gain.setValueAtTime(0.42, now);
+        oGain.gain.setValueAtTime(0.42 * vol, now);
         oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
         osc.connect(oGain); oGain.connect(ctx.destination);
         osc.start(now);
@@ -124,7 +133,7 @@
         osc2.type = 'sine';
         osc2.frequency.setValueAtTime(isBlack ? 980 : 1240, now);
         var cGain = ctx.createGain();
-        cGain.gain.setValueAtTime(0.2, now);
+        cGain.gain.setValueAtTime(0.2 * vol, now);
         cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.02);
         osc2.connect(cGain); cGain.connect(ctx.destination);
         osc2.start(now);
@@ -133,7 +142,7 @@
     }
 
     playStone(isBlack) {
-      if (this.muted) return;
+      if (this.muted || this.volume <= 0.001) return;
       var ctx = this.unlock();
       // Primary path: embedded WAV through HTMLAudio (reliable in iOS WKWebView / WeChat).
       var ok = this._htmlStone(!!isBlack);
@@ -142,7 +151,7 @@
     }
 
     _run(recipe) {
-      if (this.muted) return;
+      if (this.muted || this.volume <= 0.001) return;
       var ctx = this.ensure();
       if (!ctx) return;
       var fire = function () {
@@ -164,6 +173,7 @@
     }
 
     playWin(playerWon) {
+      var vol = this.volume;
       this._run(function (ctx) {
         var now = ctx.currentTime;
         var notes = playerWon ? [523.25, 659.25, 783.99, 1046.5] : [440, 392, 349.23, 293.66];
@@ -174,7 +184,7 @@
           var t = now + idx * 0.11;
           osc.frequency.setValueAtTime(freq, t);
           g.gain.setValueAtTime(0.001, t);
-          g.gain.linearRampToValueAtTime(0.16, t + 0.02);
+          g.gain.linearRampToValueAtTime(0.16 * vol, t + 0.02);
           g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
           osc.connect(g); g.connect(ctx.destination);
           osc.start(t); osc.stop(t + 0.44);
@@ -183,13 +193,14 @@
     }
 
     playTick() {
+      var vol = this.volume;
       this._run(function (ctx) {
         var now = ctx.currentTime;
         var osc = ctx.createOscillator();
         var g = ctx.createGain();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(660, now);
-        g.gain.setValueAtTime(0.06, now);
+        g.gain.setValueAtTime(0.06 * vol, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
         osc.connect(g); g.connect(ctx.destination);
         osc.start(now); osc.stop(now + 0.045);

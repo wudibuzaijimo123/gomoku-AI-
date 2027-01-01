@@ -48,7 +48,14 @@
         <button class="btn-ghost" id="btnModelInfo" title="查看神经网络架构与训练数据">
           <span>🧠</span> 训练档案
         </button>
-        <button class="btn-icon btn-sound" id="btnSound" title="音效：开（点击静音）" aria-label="音效开关">🔊 音效</button>
+        <div class="sound-ctrl">
+          <button class="btn-icon btn-sound" id="btnSound" title="音效：开（点击静音）" aria-label="音效开关">🔊 音效</button>
+          <label class="vol-wrap" title="落子音量（0–100%）">
+            <span class="vol-ico" aria-hidden="true">🔉</span>
+            <input type="range" id="volumeSlider" min="0" max="100" step="1" value="85" aria-label="落子音量" />
+            <span id="volumeVal" class="vol-val">85%</span>
+          </label>
+        </div>
       </div>
     </header>
 

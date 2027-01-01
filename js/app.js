@@ -46,6 +46,12 @@
 
   // Audio
   const audio = new window.GomokuAudio();
+  const SOUND_PREF_KEY = 'gomoku_sound_v1';
+  try {
+    const savedSound = JSON.parse(localStorage.getItem(SOUND_PREF_KEY) || 'null');
+    if (savedSound && typeof savedSound.volume === 'number') audio.setVolume(savedSound.volume);
+    if (savedSound && savedSound.muted) audio.muted = true;
+  } catch (e) {}
 
   // Game State
   let board = new Uint8Array(CELLS);
@@ -1056,7 +1062,8 @@
     if (!engineReady || gameOver || aiBusy) return;
     stopPondering();
     aiBusy = true;
-    updateThinkingUI(true, 'AlphaZero 宗师级 UCB 支招分析中...');
+    const hintPreset = window.GomokuMCTS.DIFFICULTY_PRESETS[difficulty] || window.GomokuMCTS.DIFFICULTY_PRESETS.hard;
+    updateThinkingUI(true, `${hintPreset.label} · AI 支招分析中...`);
     const boardSnap = new Uint8Array(board);
     const lastMv = history.length > 0 ? history[history.length - 1].cell : -1;
 
@@ -1064,7 +1071,7 @@
       boardSnap,
       currentPlayer,
       lastMv,
-      'hard',
+      difficulty,
       history.length,
       (prog) => {
         blackWinRate = prog.blackWinRate;
@@ -1261,17 +1268,58 @@
     window.addEventListener(evt, () => audio.unlock(), { capture: true, passive: true });
   });
 
-  document.getElementById('btnSound').addEventListener('click', (e) => {
-    audio.muted = !audio.muted;
-    const btn = e.currentTarget;
-    btn.textContent = audio.muted ? '🔇 静音' : '🔊 音效';
-    btn.title = audio.muted ? '音效：关（点击开启）' : '音效：开（点击静音）';
-    btn.classList.toggle('muted', audio.muted);
-    if (!audio.muted) {
+  const btnSound = document.getElementById('btnSound');
+  const volumeSlider = document.getElementById('volumeSlider');
+  const volumeVal = document.getElementById('volumeVal');
+
+  function saveSoundPref() {
+    try {
+      localStorage.setItem(SOUND_PREF_KEY, JSON.stringify({ muted: audio.muted, volume: audio.volume }));
+    } catch (e) {}
+  }
+
+  function syncSoundUI() {
+    const pct = Math.round(audio.volume * 100);
+    const silent = audio.muted || pct <= 0;
+    btnSound.textContent = silent ? '🔇 静音' : '🔊 音效';
+    btnSound.title = silent ? '音效：关（点击开启）' : '音效：开（点击静音）';
+    btnSound.classList.toggle('muted', silent);
+    if (volumeSlider) {
+      volumeSlider.value = String(pct);
+      volumeSlider.style.setProperty('--vol', pct + '%');
+    }
+    if (volumeVal) volumeVal.textContent = pct + '%';
+  }
+
+  btnSound.addEventListener('click', () => {
+    if (audio.muted || audio.volume <= 0.001) {
+      audio.muted = false;
+      if (audio.volume <= 0.001) audio.setVolume(0.85);
       audio.unlock();
       audio.playStone(true); // audible confirmation that sound is back on
+    } else {
+      audio.muted = true;
     }
+    syncSoundUI();
+    saveSoundPref();
   });
+
+  if (volumeSlider) {
+    volumeSlider.addEventListener('input', (e) => {
+      const v = Number(e.target.value) / 100;
+      audio.setVolume(v);
+      if (v > 0.001 && audio.muted) audio.muted = false;
+      syncSoundUI();
+      saveSoundPref();
+    });
+    volumeSlider.addEventListener('change', () => {
+      if (!audio.muted && audio.volume > 0.001) {
+        audio.unlock();
+        audio.playStone(true); // preview at the chosen volume
+      }
+    });
+  }
+  syncSoundUI();
 
   document.querySelectorAll('#diffGrid .diff-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
