@@ -126,6 +126,49 @@
 
       <!-- Right: AlphaZero Controls & Live UCB Telemetry -->
       <aside class="control-panel">
+        <!-- Live AlphaGo PUCT (UCB) Win-Rate Curve & Search Console -->
+        <div class="panel-card ucb-card">
+          <div class="card-header-row">
+            <span class="card-title">UCB 实时胜率预测（围棋同款）</span>
+            <span class="ucb-meta" id="ucbSummary">等待开局</span>
+          </div>
+          <div class="my-wr-hero">
+            <div class="my-wr-side">
+              <span class="my-wr-label" id="mySideLabel">你的预测胜率 (黑)</span>
+              <strong class="my-wr-big my" id="myWinRateBig">50.0%</strong>
+            </div>
+            <div class="my-wr-vs">VS</div>
+            <div class="my-wr-side right">
+              <span class="my-wr-label" id="aiSideLabel">AI 预测胜率 (白)</span>
+              <strong class="my-wr-big ai" id="aiWinRateBig">50.0%</strong>
+            </div>
+          </div>
+          <div class="wr-chart-wrap">
+            <canvas id="winrateChart" width="420" height="92"></canvas>
+          </div>
+          <div class="ponder-strip" id="ponderStrip">
+            <span class="ponder-dot"></span>
+            <span id="ponderText">后台预推演待命（中/高级难度在您思考时自动预测胜率）</span>
+          </div>
+          <div class="ucb-table-wrap">
+            <table class="ucb-table">
+              <thead>
+                <tr>
+                  <th>落点</th>
+                  <th>访问 N</th>
+                  <th>先验 P</th>
+                  <th>价值 Q</th>
+                  <th>探索 U</th>
+                  <th id="ucbWrColTitle">黑胜率</th>
+                </tr>
+              </thead>
+              <tbody id="ucbTableBody">
+                <tr><td colspan="6" class="ucb-empty">落子后右侧实时显示 UCB 胜率预测与推荐变化</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
         <!-- Difficulty Selector -->
         <div class="panel-card">
           <div class="card-title">AI 难度等级</div>
@@ -171,49 +214,6 @@
             <button class="qf-chip" data-preset="f_bagua">八卦阵</button>
             <button class="qf-chip" data-preset="f_meihua">梅花阵</button>
             <button class="qf-chip" data-preset="f_sword">利剑阵</button>
-          </div>
-        </div>
-
-        <!-- Live AlphaGo PUCT (UCB) Win-Rate Curve & Search Console -->
-        <div class="panel-card ucb-card">
-          <div class="card-header-row">
-            <span class="card-title">UCB 实时胜率预测（围棋同款）</span>
-            <span class="ucb-meta" id="ucbSummary">等待开局</span>
-          </div>
-          <div class="my-wr-hero">
-            <div class="my-wr-side">
-              <span class="my-wr-label" id="mySideLabel">你的预测胜率 (黑)</span>
-              <strong class="my-wr-big my" id="myWinRateBig">50.0%</strong>
-            </div>
-            <div class="my-wr-vs">VS</div>
-            <div class="my-wr-side right">
-              <span class="my-wr-label" id="aiSideLabel">AI 预测胜率 (白)</span>
-              <strong class="my-wr-big ai" id="aiWinRateBig">50.0%</strong>
-            </div>
-          </div>
-          <div class="wr-chart-wrap">
-            <canvas id="winrateChart" width="420" height="92"></canvas>
-          </div>
-          <div class="ponder-strip" id="ponderStrip">
-            <span class="ponder-dot"></span>
-            <span id="ponderText">后台预推演待命（中/高级难度在您思考时自动预测胜率）</span>
-          </div>
-          <div class="ucb-table-wrap">
-            <table class="ucb-table">
-              <thead>
-                <tr>
-                  <th>落点</th>
-                  <th>访问 N</th>
-                  <th>先验 P</th>
-                  <th>价值 Q</th>
-                  <th>探索 U</th>
-                  <th id="ucbWrColTitle">黑胜率</th>
-                </tr>
-              </thead>
-              <tbody id="ucbTableBody">
-                <tr><td colspan="6" class="ucb-empty">落子后右侧实时显示 UCB 胜率预测与推荐变化</td></tr>
-              </tbody>
-            </table>
           </div>
         </div>
 
