@@ -70,12 +70,19 @@
 
 ## 快速开玩
 
-- 直接双击打开 `index.html` 即可离线畅玩（内置零 CORS 权重包）。
-- 或启动本地静态服务器享受 Web Worker 并发与后台预推演：
+- 直接双击打开 `index.html` 即可离线畅玩（权重通过本地 `models/` 异步加载）。
+- 或启动本地静态服务器享受 Web Worker 并发与后台预推演（**纯浏览器 JS 引擎**）：
   ```powershell
+  cd /d "E://抖音游戏//五子棋"
   python -m http.server 8088
   ```
-  浏览器打开 `http://localhost:8088`。
+  保持该窗口运行，浏览器打开 `http://localhost:8088/` 或 `http://127.0.0.1:8088/`。
+- 想用**本地 C++ 16 线程加速引擎**（比浏览器 JS 快很多）：
+  ```powershell
+  cd /d "E://抖音游戏//五子棋"
+  "training\.venv\Scripts\python.exe" launch_game.py
+  ```
+  会自动打开 `http://127.0.0.1:18555/index.html`；也可以直接双击 `开始游戏_天元智弈.bat`。不要关闭黑窗口。
 
 ## 目录与关键文件
 
