@@ -1257,7 +1257,7 @@
   });
 
   // Unlock mobile AudioContext on the very first real user gesture
-  ['pointerdown', 'touchstart', 'click'].forEach((evt) => {
+  ['pointerdown', 'touchstart', 'touchend', 'pointerup', 'click'].forEach((evt) => {
     window.addEventListener(evt, () => audio.unlock(), { capture: true, passive: true });
   });
 
@@ -1266,9 +1266,10 @@
     const btn = e.currentTarget;
     btn.textContent = audio.muted ? '🔇 静音' : '🔊 音效';
     btn.title = audio.muted ? '音效：关（点击开启）' : '音效：开（点击静音）';
+    btn.classList.toggle('muted', audio.muted);
     if (!audio.muted) {
       audio.unlock();
-      audio.playTick();
+      audio.playStone(true); // audible confirmation that sound is back on
     }
   });
 
