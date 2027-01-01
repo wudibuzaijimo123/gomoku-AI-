@@ -1049,9 +1049,13 @@
           updateUCBTable(res.candidates, reasonMap[res.reason] || `${res.sims.toLocaleString()} 节点 · ${res.elapsedMs}ms`, currentPlayer);
           ponderText.textContent = `上步实测：共推演 ${res.sims.toLocaleString()} 种变化${reuseTxt} · 神经评估 ${res.nnEvals || 0} 次`;
           let selfPlayMove = res.bestMove;
-          // AI-vs-AI only: small opening/early-game exploration so self-play produces varied games
-          if (mode === 'ai_vs_ai' && history.length < 10 && res.reason !== 'IMMEDIATE_WIN' && res.reason !== 'VCF_KILL' && res.reason !== 'VCT_KILL' && res.candidates && res.candidates.length > 1) {
-            if (Math.random() < 0.32) selfPlayMove = res.candidates[1].cell;
+          // AI-vs-AI only: broader opening/early-game exploration so self-play produces
+          // varied, non-deterministic games instead of one fixed black-win line.
+          if (mode === 'ai_vs_ai' && history.length < 14 && res.reason !== 'IMMEDIATE_WIN' && res.reason !== 'VCF_KILL' && res.reason !== 'VCT_KILL' && res.candidates && res.candidates.length > 1) {
+            if (Math.random() < 0.42) {
+              const pool = res.candidates.slice(1, Math.min(3, res.candidates.length));
+              selfPlayMove = pool[Math.floor(Math.random() * pool.length)].cell;
+            }
           }
           placeStone(selfPlayMove, true);
         }
@@ -1095,6 +1099,16 @@
           history.push({ cell, player: currentPlayer });
           currentPlayer = currentPlayer === 1 ? 2 : 1;
         }
+      }
+      // AI-vs-AI: simulate RIF three-move swap (三手交换) with 50% chance.
+      // Forbidden rules alone only constrain black; the real opening balance comes
+      // from letting white choose the opening side, which removes fixed black wins.
+      if (mode === 'ai_vs_ai' && history.length === 3 && Math.random() < 0.5) {
+        for (const h of history) {
+          h.player = h.player === 1 ? 2 : 1;
+          board[h.cell] = h.player;
+        }
+        currentPlayer = 2; // white still plays the 4th move after the swap
       }
       audio.playTick();
     }
