@@ -53,7 +53,7 @@
   let currentPlayer = 1; // 1=Black, 2=White
   let gameOver = false;
   let winLine = null;
-  let difficulty = 'medium';
+  let difficulty = 'hard';
   let mode = 'human_black'; // 'human_black' | 'human_white' | 'ai_vs_ai'
   let renjuMode = true; // Official RIF Black forbidden moves (3-3, 4-4, overline) ON by default!
   let showForbiddenMarks = true; // true = show red '禁' & guard; false = Pro Referee (playing forbidden loses immediately!)
@@ -112,7 +112,26 @@
         });
       return;
     }
-    bootWithPayload({ b64, masterBook: window.GOMOKU_MASTER_BOOK || null });
+    // The 560 KB opening book is optional: load it asynchronously so slow mobile
+    // networks never block the board / model from becoming playable.
+    const startWithEngine = (masterBook) => {
+      if (window.__gomokuEngineBooted) return;
+      window.__gomokuEngineBooted = true;
+      bootWithPayload({ b64, masterBook: masterBook || null });
+    };
+    if (window.GOMOKU_MASTER_BOOK) {
+      startWithEngine(window.GOMOKU_MASTER_BOOK);
+      return;
+    }
+    statEngine.textContent = '加载神经网络...';
+    const bookScript = document.createElement('script');
+    bookScript.src = 'models/master_opening_book.js';
+    bookScript.async = true;
+    bookScript.onload = () => startWithEngine(window.GOMOKU_MASTER_BOOK || null);
+    bookScript.onerror = () => startWithEngine(null);
+    document.head.appendChild(bookScript);
+    // Never wait more than 1.2s for the optional book — start playing immediately.
+    setTimeout(() => startWithEngine(window.GOMOKU_MASTER_BOOK || null), 1200);
   }
 
   function bootWithPayload(payload) {
@@ -1024,7 +1043,8 @@
       popOne();
     }
     winRateHistory = winRateHistory.slice(0, history.length + 1);
-    blackWinRate = winRateHistory[winRateHistory.length - 1] ?? 0.5;
+    const lastWr = winRateHistory[winRateHistory.length - 1];
+    blackWinRate = lastWr !== undefined ? lastWr : 0.5;
     audio.playTick();
     refreshForbiddenMap();
     updateHUD();
