@@ -5,7 +5,16 @@
 
 基于 **AlphaGo (SL + RL) + AlphaZero (MCTS-PUCT / UCB) + KataGo (Global SE Pooling + Auxiliary Heads + EMA + FPU Reduction)** 架构的 15×15 五子棋 AI。当前线上为 **V2 冠军模型 `GomokuMasterNet-AZ-v2`**，支持 **RIF 职业黑先禁手**、**26 种标准开局 & 经典民间阵法**、**VCT/VCF 攻防算杀**、**浏览器万级 UCB 后台预推演**与**浅色/深色主题切换**。
 
-## 当前线上模型（V2）
+## 相关分支
+
+- **`main`**：GitHub Pages 五子棋网页版（当前所在分支）。
+- **`douyin-interest-card`**：抖音兴趣卡（个人页作品）工程源码，位于分支下 `gomoku-interest-card/` 目录，含卡面/落地页、V2 内嵌权重与抖音 Feed 配置；不参与 GitHub Pages 部署。
+
+```bash
+git switch douyin-interest-card
+```
+
+**## 当前线上模型（V2）
 
 | 项目 | V2（线上） | V1（上一代） |
 |---|---:|---:|
