@@ -5,6 +5,28 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
   <title>天元智弈 · AlphaZero UCB 轻量五子棋 AI</title>
   <link rel="stylesheet" href="style.css" />
+  <script>
+    // Mobile zoom lock: fast taps on stones/buttons must never double-tap or pinch zoom the page.
+    (function () {
+      var lastTap = 0, sx = 0, sy = 0, moved = false;
+      document.addEventListener('gesturestart', function (e) { e.preventDefault(); }, { passive: false });
+      document.addEventListener('touchstart', function (e) {
+        if (e.touches.length > 1) { e.preventDefault(); return; }
+        var t = e.touches[0]; sx = t.clientX; sy = t.clientY; moved = false;
+      }, { passive: false });
+      document.addEventListener('touchmove', function (e) {
+        if (e.touches.length > 1) { e.preventDefault(); return; }
+        var t = e.touches[0];
+        if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10) moved = true;
+      }, { passive: false });
+      document.addEventListener('touchend', function (e) {
+        if (moved) return;
+        var now = Date.now();
+        if (now - lastTap < 340) e.preventDefault();
+        lastTap = now;
+      }, { passive: false });
+    })();
+  </script>
 </head>
 <body>
   <div class="app-shell">

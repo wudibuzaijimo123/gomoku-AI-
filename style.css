@@ -18,6 +18,7 @@
   margin: 0;
   padding: 0;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 html, body {
@@ -28,6 +29,12 @@ html, body {
   font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, -apple-system, sans-serif;
   line-height: 1.45;
   overflow-x: hidden;
+  width: 100%;
+  max-width: 100%;
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overscroll-behavior-x: none;
 }
 
 .app-shell {
@@ -167,6 +174,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 /* HUD above board */
@@ -275,6 +283,14 @@ button {
   backdrop-filter: blur(8px);
   box-shadow: 0 6px 18px rgba(0,0,0,0.45);
   pointer-events: none;
+  max-width: calc(100% - 18px);
+  overflow: hidden;
+}
+.thinking-banner #thinkingText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .spinner {
@@ -357,6 +373,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
 }
 
 .panel-card {
@@ -583,6 +600,8 @@ button {
 .ucb-table-wrap {
   max-height: 250px;
   overflow-y: auto;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 .ucb-table {
   width: 100%;
@@ -774,7 +793,10 @@ button {
   .workspace {
     grid-template-columns: 1fr;
   }
-  .board-stage { max-width: 600px; margin: 0 auto; width: 100%; }
+  .board-stage { max-width: min(600px, 100%); margin: 0 auto; width: 100%; }
+  .app-shell { padding: 10px 10px 22px; }
+  .panel-card { padding: 12px; }
+  .board-hud { padding: 9px 11px; }
   .top-bar { flex-direction: column; align-items: flex-start; }
   .header-actions { width: 100%; justify-content: flex-end; }
   .board-dock { grid-template-columns: repeat(3, 1fr); }
