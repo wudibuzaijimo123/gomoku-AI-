@@ -28,8 +28,15 @@
 
   const ucbSummary = document.getElementById('ucbSummary');
   const ucbTableBody = document.getElementById('ucbTableBody');
+  const ucbWrColTitle = document.getElementById('ucbWrColTitle');
   const ponderStrip = document.getElementById('ponderStrip');
   const ponderText = document.getElementById('ponderText');
+  const mySideLabel = document.getElementById('mySideLabel');
+  const aiSideLabel = document.getElementById('aiSideLabel');
+  const myWinRateBig = document.getElementById('myWinRateBig');
+  const aiWinRateBig = document.getElementById('aiWinRateBig');
+  const wrChartCanvas = document.getElementById('winrateChart');
+  const wrChartCtx = wrChartCanvas ? wrChartCanvas.getContext('2d') : null;
 
   const statParams = document.getElementById('statParams');
   const statSize = document.getElementById('statSize');
@@ -53,12 +60,13 @@
   let forbiddenMap = new Map();
   let forbiddenToast = '';
   let swap3Used = false;
-  let showUCB = true;
+  let showUCB = false; // Clean Kaya wood board by default (just like Go broadcasts!); toggle "选点热图" anytime!
   let showNums = false;
   let hoverCell = -1;
   let lastCandidates = [];
   let hintCell = -1;
   let blackWinRate = 0.5;
+  let winRateHistory = [0.5]; // Move-by-move Black winrate curve for Go-style chart!
   let aiBusy = false;
   let searchSeq = 0;
   let ponderSeq = 0;
@@ -551,12 +559,32 @@
       openingText.textContent = `自由变化局 · 第 ${history.length} 手（已启用 AlphaZero UCB 全盘搜索）`;
     }
 
-    // Winrate gauge
+    // Winrate gauge + Go-style Right-Panel Winrate Hero & Curve
     const bPct = Math.max(1, Math.min(99, blackWinRate * 100));
     const wPct = 100 - bPct;
     wrBlackTxt.textContent = bPct.toFixed(1) + '%';
     wrWhiteTxt.textContent = wPct.toFixed(1) + '%';
     wrBlackBar.style.width = bPct.toFixed(1) + '%';
+
+    if (myWinRateBig && aiWinRateBig) {
+      if (mode === 'human_white') {
+        mySideLabel.textContent = '你的预测胜率 (白)';
+        aiSideLabel.textContent = 'AI 预测胜率 (黑)';
+        myWinRateBig.textContent = wPct.toFixed(1) + '%';
+        aiWinRateBig.textContent = bPct.toFixed(1) + '%';
+      } else if (mode === 'ai_vs_ai') {
+        mySideLabel.textContent = '黑方 AI 胜率';
+        aiSideLabel.textContent = '白方 AI 胜率';
+        myWinRateBig.textContent = bPct.toFixed(1) + '%';
+        aiWinRateBig.textContent = wPct.toFixed(1) + '%';
+      } else {
+        mySideLabel.textContent = '你的预测胜率 (黑)';
+        aiSideLabel.textContent = 'AI 预测胜率 (白)';
+        myWinRateBig.textContent = bPct.toFixed(1) + '%';
+        aiWinRateBig.textContent = wPct.toFixed(1) + '%';
+      }
+    }
+    drawWinrateChart();
 
     // Pro Tournament 3rd-Move Swap availability (after move 3, before move 4, in Renju mode)
     const btnSwap3 = document.getElementById('btnSwap3');
@@ -577,14 +605,93 @@
     }
   }
 
-  function updateUCBTable(candidates, metaText) {
+  function drawWinrateChart() {
+    if (!wrChartCtx || !wrChartCanvas) return;
+    const w = wrChartCanvas.width;
+    const h = wrChartCanvas.height;
+    const g = wrChartCtx;
+    g.clearRect(0, 0, w, h);
+
+    // 50% dashed balance line
+    g.save();
+    g.strokeStyle = 'rgba(255,255,255,0.14)';
+    g.setLineDash([4, 4]);
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(6, h / 2);
+    g.lineTo(w - 6, h / 2);
+    g.stroke();
+    g.restore();
+
+    // Label (Y axis = Player's winrate!)
+    const showWhiteAsPlayer = mode === 'human_white';
+    const pts = winRateHistory.map((bWr) => (showWhiteAsPlayer ? 1 - bWr : bWr));
+    const padX = 8;
+    const padY = 10;
+    const plotW = w - padX * 2;
+    const plotH = h - padY * 2;
+    const maxSlots = Math.max(12, pts.length - 1);
+
+    const coords = pts.map((val, i) => [
+      padX + (i / maxSlots) * plotW,
+      padY + (1 - Math.max(0.02, Math.min(0.98, val))) * plotH,
+    ]);
+
+    // Area gradient fill under curve
+    const grad = g.createLinearGradient(0, padY, 0, h - padY);
+    grad.addColorStop(0, 'rgba(52, 211, 153, 0.34)');
+    grad.addColorStop(0.5, 'rgba(52, 211, 153, 0.08)');
+    grad.addColorStop(1, 'rgba(248, 113, 113, 0.14)');
+
+    g.beginPath();
+    g.moveTo(coords[0][0], h - padY);
+    for (const [x, y] of coords) g.lineTo(x, y);
+    g.lineTo(coords[coords.length - 1][0], h - padY);
+    g.closePath();
+    g.fillStyle = grad;
+    g.fill();
+
+    // Crisp Win-Rate Line
+    g.beginPath();
+    coords.forEach(([x, y], idx) => { if (idx === 0) g.moveTo(x, y); else g.lineTo(x, y); });
+    g.strokeStyle = '#34d399';
+    g.lineWidth = 2.2;
+    g.lineJoin = 'round';
+    g.stroke();
+
+    // Latest move glowing dot
+    const last = coords[coords.length - 1];
+    g.beginPath();
+    g.arc(last[0], last[1], 4, 0, Math.PI * 2);
+    g.fillStyle = '#34d399';
+    g.fill();
+    g.lineWidth = 1.5;
+    g.strokeStyle = '#0f131a';
+    g.stroke();
+
+    // Subtle labels
+    g.fillStyle = 'rgba(147, 161, 184, 0.75)';
+    g.font = '600 10px Consolas, sans-serif';
+    g.fillText('100%', 8, 12);
+    g.fillText('50%', 8, h / 2 - 3);
+    g.fillText('0%', 8, h - 4);
+    g.textAlign = 'right';
+    g.fillText(showWhiteAsPlayer ? '白(你)胜率曲线' : (mode === 'ai_vs_ai' ? '黑方胜率曲线' : '黑(你)胜率曲线'), w - 8, 12);
+    g.textAlign = 'left';
+  }
+
+  function updateUCBTable(candidates, metaText, perspectivePlayer) {
     if (metaText) ucbSummary.textContent = metaText;
+    if (ucbWrColTitle) {
+      const p = perspectivePlayer || currentPlayer;
+      ucbWrColTitle.textContent = p === 1 ? '黑胜率' : '白胜率';
+    }
     if (!candidates || candidates.length === 0) {
-      ucbTableBody.innerHTML = '<tr><td colspan="6" class="ucb-empty">落子或点击“AI 支招”查看实时 UCB 搜索树</td></tr>';
+      ucbTableBody.innerHTML = '<tr><td colspan="6" class="ucb-empty">落子后右侧实时显示 UCB 胜率预测与推荐变化</td></tr>';
       return;
     }
     ucbTableBody.innerHTML = candidates
-      .slice(0, 7)
+      .slice(0, 6)
       .map(
         (c) =>
           `<tr>
@@ -678,7 +785,14 @@
     }
 
     currentPlayer = p === 1 ? 2 : 1;
-    if (!isFromAI) lastCandidates = [];
+    // Record winrate point per move for the Go-style winrate curve!
+    if (winRateHistory.length <= history.length) {
+      winRateHistory.push(blackWinRate);
+    } else {
+      winRateHistory[history.length] = blackWinRate;
+    }
+    // Always clear stale board candidate circles once a stone is played!
+    lastCandidates = [];
     refreshForbiddenMap();
     updateHUD();
     drawBoard();
@@ -729,8 +843,13 @@
 
   function onPonderStats(st) {
     ponderStrip.classList.add('active');
-    ponderText.textContent = `⚡ 后台提前推演中：已推演 ${st.totalVisits.toLocaleString()} 种变化 · 树深 ${st.maxDepth} 层 · 神经评估 ${st.nnEvals} 次`;
+    ponderText.textContent = `⚡ 后台预测你方局势：已推演 ${st.totalVisits.toLocaleString()} 种变化 · 深 ${st.maxDepth} 层`;
     blackWinRate = st.blackWinRate;
+    winRateHistory[history.length] = blackWinRate;
+    // Show live predicted winrates for the HUMAN's next move directly in the right-hand UCB table (without cluttering the board!)
+    if (st.candidates && st.candidates.length > 0) {
+      updateUCBTable(st.candidates, `预测你方最佳选点 (${st.totalVisits.toLocaleString()}次UCB)`, currentPlayer);
+    }
     updateHUD();
   }
 
@@ -831,7 +950,7 @@
             FORCED_BLOCK: `必防冲四 · ${res.elapsedMs}ms`,
             OPENING_TENGEN: `天元定式开局`,
           };
-          updateUCBTable(res.candidates, reasonMap[res.reason] || `${res.sims.toLocaleString()} 节点 · ${res.elapsedMs}ms`);
+          updateUCBTable(res.candidates, reasonMap[res.reason] || `${res.sims.toLocaleString()} 节点 · ${res.elapsedMs}ms`, currentPlayer);
           ponderText.textContent = `上步实测：共推演 ${res.sims.toLocaleString()} 种变化${reuseTxt} · 神经评估 ${res.nnEvals || 0} 次`;
           placeStone(res.bestMove, true);
         }
@@ -858,6 +977,7 @@
     lastCandidates = [];
     hintCell = -1;
     blackWinRate = 0.5;
+    winRateHistory = [0.5];
 
     if (presetCells && presetCells.length > 0) {
       for (const cell of presetCells) {
@@ -903,6 +1023,8 @@
     if (mode !== 'ai_vs_ai' && !isHumanTurn() && history.length > 0) {
       popOne();
     }
+    winRateHistory = winRateHistory.slice(0, history.length + 1);
+    blackWinRate = winRateHistory[winRateHistory.length - 1] ?? 0.5;
     audio.playTick();
     refreshForbiddenMap();
     updateHUD();
@@ -938,10 +1060,8 @@
         blackWinRate = res.blackWinRate;
         lastCandidates = res.candidates || [];
         hintCell = res.bestMove;
-        showUCB = true;
-        document.getElementById('btnToggleUCB').classList.add('active');
         const alg = window.GomokuOpenings.cellToAlg(res.bestMove);
-        updateUCBTable(res.candidates, `推荐落点 ${alg} (${res.sims}次UCB)`);
+        updateUCBTable(res.candidates, `推荐落点 ${alg} (${res.sims.toLocaleString()}次UCB)`, currentPlayer);
         updateHUD();
         drawBoard();
         audio.playTick();

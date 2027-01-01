@@ -77,7 +77,7 @@
           <button class="btn-primary" id="btnNewGame">新对局</button>
           <button class="btn-secondary" id="btnUndo">悔棋</button>
           <button class="btn-secondary" id="btnHint">AI 支招</button>
-          <button class="btn-toggle active" id="btnToggleUCB">UCB 透视</button>
+          <button class="btn-toggle" id="btnToggleUCB" title="在棋盘上显示/隐藏候选落点圆圈">选点热图</button>
           <button class="btn-toggle" id="btnToggleNums">手数</button>
         </div>
       </section>
@@ -132,18 +132,29 @@
           </div>
         </div>
 
-        <!-- Live AlphaGo PUCT (UCB) Search Console -->
+        <!-- Live AlphaGo PUCT (UCB) Win-Rate Curve & Search Console -->
         <div class="panel-card ucb-card">
           <div class="card-header-row">
-            <span class="card-title">MCTS · PUCT (UCB) 搜索监控</span>
-            <span class="ucb-meta" id="ucbSummary">等待搜索</span>
+            <span class="card-title">UCB 实时胜率预测（围棋同款）</span>
+            <span class="ucb-meta" id="ucbSummary">等待开局</span>
           </div>
-          <div class="ucb-formula">
-            UCB(s,a) = Q(s,a) + c<sub>puct</sub> · P(s,a) · √N(s) / (1 + N(s,a))
+          <div class="my-wr-hero">
+            <div class="my-wr-side">
+              <span class="my-wr-label" id="mySideLabel">你的预测胜率 (黑)</span>
+              <strong class="my-wr-big my" id="myWinRateBig">50.0%</strong>
+            </div>
+            <div class="my-wr-vs">VS</div>
+            <div class="my-wr-side right">
+              <span class="my-wr-label" id="aiSideLabel">AI 预测胜率 (白)</span>
+              <strong class="my-wr-big ai" id="aiWinRateBig">50.0%</strong>
+            </div>
+          </div>
+          <div class="wr-chart-wrap">
+            <canvas id="winrateChart" width="420" height="92"></canvas>
           </div>
           <div class="ponder-strip" id="ponderStrip">
             <span class="ponder-dot"></span>
-            <span id="ponderText">后台预推演待命（中/高级难度在您思考时自动提前推演上万种变化）</span>
+            <span id="ponderText">后台预推演待命（中/高级难度在您思考时自动预测胜率）</span>
           </div>
           <div class="ucb-table-wrap">
             <table class="ucb-table">
@@ -154,11 +165,11 @@
                   <th>先验 P</th>
                   <th>价值 Q</th>
                   <th>探索 U</th>
-                  <th>胜率</th>
+                  <th id="ucbWrColTitle">黑胜率</th>
                 </tr>
               </thead>
               <tbody id="ucbTableBody">
-                <tr><td colspan="6" class="ucb-empty">落子或点击“AI 支招”查看实时 UCB 搜索树</td></tr>
+                <tr><td colspan="6" class="ucb-empty">落子后右侧实时显示 UCB 胜率预测与推荐变化</td></tr>
               </tbody>
             </table>
           </div>

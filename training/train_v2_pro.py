@@ -57,8 +57,8 @@ def main():
 
     verify_cross_runtime(model)
 
-    print("\n=== LOADING V2 ELITE DATASET (476K POSITIONS / 3.81M D4 STATES) ===")
-    sl_feats = np.load(os.path.join(PROC_V2, "sl_feats_f16.npy"))
+    print("\n=== LOADING V2 ELITE DATASET (476K POSITIONS / 3.81M D4 STATES, MMAP LOW-RAM) ===")
+    sl_feats = np.load(os.path.join(PROC_V2, "sl_feats_f16.npy"), mmap_mode="r")
     sl_tgts = np.load(os.path.join(PROC_V2, "sl_targets.npz"))
     sl_pol = sl_tgts["policies"]
     sl_opp = sl_tgts["opp_moves"]
@@ -70,7 +70,7 @@ def main():
     total_n = len(sl_pol)
     val_n = 15000
     trn_n = total_n - val_n
-    feats_trn, feats_val = sl_feats[:trn_n], sl_feats[trn_n:]
+    feats_trn, feats_val = sl_feats[:trn_n], np.array(sl_feats[trn_n:], dtype=np.float16)
     pol_trn, pol_val = sl_pol[:trn_n], sl_pol[trn_n:]
     opp_trn = sl_opp[:trn_n]
     val_trn, val_val = sl_val[:trn_n], sl_val[trn_n:]
@@ -78,11 +78,12 @@ def main():
     print(f"V2 Train: {trn_n:,} positions (8x D4 = {trn_n*8:,}), Val: {val_n:,} positions")
 
     # ============================================================
-    # STAGE 1: 24-Epoch SL + KataGo Multi-Task Auxiliary + EMA
+    # STAGE 1: 20-Epoch SL + KataGo Multi-Task Auxiliary + EMA
     # ============================================================
-    print("\n=== STAGE 1 (V2 MASTER): 24 EPOCHS SL + KATAGO AUX + EMA ===")
-    sl_epochs = 24
+    print("\n=== STAGE 1 (V2 MASTER): 20 EPOCHS SL + KATAGO AUX + EMA ===")
+    sl_epochs = 20
     batch_size = 512
+    x_buf = np.empty((batch_size, 6, 15, 15), dtype=np.float16)
     optimizer = torch.optim.AdamW(model.parameters(), lr=3.0e-3, weight_decay=2.5e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=sl_epochs, eta_min=8e-5)
     scaler = torch.amp.GradScaler("cuda", enabled=(device.type == "cuda"))
@@ -102,7 +103,8 @@ def main():
 
         for start in range(0, trn_n - batch_size + 1, batch_size):
             idx = perm[start : start + batch_size]
-            x = torch.from_numpy(feats_trn[idx]).to(device, dtype=torch.float32, non_blocking=True)
+            np.take(feats_trn, idx, axis=0, out=x_buf)
+            x = torch.from_numpy(x_buf).to(device, dtype=torch.float32, non_blocking=True)
             p_tgt = torch.from_numpy(pol_trn[idx]).to(device, dtype=torch.long, non_blocking=True)
             opp_tgt = torch.from_numpy(opp_trn[idx]).to(device, dtype=torch.long, non_blocking=True)
             v_tgt = torch.from_numpy(val_trn[idx]).to(device, dtype=torch.float32, non_blocking=True)
@@ -141,9 +143,15 @@ def main():
             steps += 1
 
         scheduler.step()
-        # Evaluate EMA model (consistently +0.5% to +1.5% stronger than raw weights!)
-        eval_net = ema_model if epoch >= 4 else model
-        val_metrics = eval_sl_validation(eval_net, feats_val, pol_val, val_val, device)
+        # Evaluate both raw model & EMA on final epochs, pick the stronger one and persist checkpoint!
+        val_raw = eval_sl_validation(model, feats_val, pol_val, val_val, device)
+        eval_net = model
+        val_metrics = val_raw
+        if epoch >= 12:
+            val_ema = eval_sl_validation(ema_model, feats_val, pol_val, val_val, device)
+            if val_ema["top1_acc"] > val_raw["top1_acc"]:
+                eval_net = ema_model
+                val_metrics = val_ema
         dt = time.time() - t0
         rec = {
             "epoch": epoch,
@@ -157,12 +165,13 @@ def main():
         sl_history.append(rec)
         print(
             f"  [V2 SL Ep {epoch:2d}/{sl_epochs}] pol={rec['train_pol_loss']:.3f} val_mse={rec['train_val_mse']:.3f} "
-            f"| EMA VAL top1={rec['val_top1']:.2f}% top3={rec['val_top3']:.2f}% val_mse={rec['val_mse']:.4f} ({dt:.1f}s)"
+            f"| VAL top1={rec['val_top1']:.2f}% top3={rec['val_top3']:.2f}% val_mse={rec['val_mse']:.4f} ({dt:.1f}s)"
         )
         if val_metrics["top1_acc"] > best_val_top1:
             best_val_top1 = val_metrics["top1_acc"]
             best_val_top3 = val_metrics["top3_acc"]
             best_sl_state = {k: v.cpu().clone() for k, v in eval_net.state_dict().items()}
+            torch.save(best_sl_state, os.path.join(CKPT_V2, "gen0_sl_best.pt"))
 
     model.load_state_dict(best_sl_state)
     torch.save(best_sl_state, os.path.join(CKPT_V2, "gen0_sl.pt"))
@@ -178,13 +187,13 @@ def main():
         run_benchmark(["arena", best_bin, V1_CHAMP_BIN, "40", "120", BOOK_PATH, "22001"])
 
     # ============================================================
-    # STAGE 2: Iterative AlphaZero/KataGo Self-Play RL (6 Generations)
+    # STAGE 2: Iterative AlphaZero/KataGo Self-Play RL (4 Generations)
     # ============================================================
-    print("\n=== STAGE 2 (V2 MASTER): ITERATIVE ALPHAZERO/KATAGO SELF-PLAY (6 GENERATIONS) ===")
-    rl_generations = 6
-    games_per_gen = 200
-    full_sims = 200
-    fast_sims = 48
+    print("\n=== STAGE 2 (V2 MASTER): ITERATIVE ALPHAZERO/KATAGO SELF-PLAY (4 GENERATIONS) ===")
+    rl_generations = 4
+    games_per_gen = 160
+    full_sims = 180
+    fast_sims = 44
 
     replay_feats, replay_pis, replay_vals, replay_opps, replay_owns = [], [], [], [], []
     max_replay_gens = 5
