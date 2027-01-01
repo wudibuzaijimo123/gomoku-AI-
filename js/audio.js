@@ -9,24 +9,57 @@
     constructor() {
       this.ctx = null;
       this.muted = false;
+      this._warmed = false;
+    }
+
+    // Call inside a real user gesture (touchstart / pointerdown / click) to unlock iOS/Android audio.
+    unlock() {
+      try {
+        const AC = root.AudioContext || root.webkitAudioContext;
+        if (!AC) return null;
+        if (!this.ctx) this.ctx = new AC();
+        const ctx = this.ctx;
+        if (!this._warmed) {
+          // Silent 1-sample buffer wakes WebKit's audio pipeline.
+          const b = ctx.createBuffer(1, 1, 22050);
+          const src = ctx.createBufferSource();
+          src.buffer = b;
+          src.connect(ctx.destination);
+          src.start(0);
+          this._warmed = true;
+        }
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        return ctx;
+      } catch (e) {
+        return null;
+      }
     }
 
     ensure() {
       if (this.muted) return null;
-      if (!this.ctx) {
-        const AC = root.AudioContext || root.webkitAudioContext;
-        if (!AC) return null;
-        this.ctx = new AC();
+      return this.unlock();
+    }
+
+    // Runs a sound recipe even if the AudioContext was suspended and needs async resume.
+    _run(recipe) {
+      if (this.muted) return;
+      let ctx = this.ensure();
+      if (!ctx) return;
+      const fire = () => {
+        if (this.muted) return;
+        const c = this.ctx;
+        if (!c || c.state !== 'running') return;
+        try { recipe(c); } catch (e) {}
+      };
+      if (ctx.state === 'running') {
+        fire();
+      } else {
+        ctx.resume().then(fire).catch(() => {});
       }
-      if (this.ctx.state === 'suspended') {
-        this.ctx.resume().catch(() => {});
-      }
-      return this.ctx;
     }
 
     playStone(isBlack) {
-      const ctx = this.ensure();
-      if (!ctx) return;
+      this._run((ctx) => {
       const now = ctx.currentTime;
 
       // 1. Short filtered noise burst (stone-on-wood impact click)
@@ -69,11 +102,11 @@
       oGain.connect(ctx.destination);
       osc.start(now);
       osc.stop(now + 0.07);
+      });
     }
 
     playWin(playerWon) {
-      const ctx = this.ensure();
-      if (!ctx) return;
+      this._run((ctx) => {
       const now = ctx.currentTime;
       const notes = playerWon ? [523.25, 659.25, 783.99, 1046.5] : [440, 392, 349.23, 293.66];
       notes.forEach((freq, idx) => {
@@ -90,11 +123,11 @@
         osc.start(t);
         osc.stop(t + 0.44);
       });
+      });
     }
 
     playTick() {
-      const ctx = this.ensure();
-      if (!ctx) return;
+      this._run((ctx) => {
       const now = ctx.currentTime;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
@@ -106,6 +139,7 @@
       g.connect(ctx.destination);
       osc.start(now);
       osc.stop(now + 0.045);
+      });
     }
   }
 
