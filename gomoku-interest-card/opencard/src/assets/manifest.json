@@ -1,0 +1,9 @@
+{
+  "heroBg": "https://lf-aihub.douyinpic.com/obj/developer/card_7725860850543987496_ext/d191068e12c0.jpg",
+  "appIcon": "https://lf-aihub.douyinpic.com/obj/developer/card_7725860850543987496_ext/0d70d6937b06.png",
+  "sfx": {
+    "stoneBlack": "https://lf-aihub.douyinvod.com/obj/developer/card_7725860850543987496_ext/451f5883abfd.wav",
+    "stoneWhite": "https://lf-aihub.douyinvod.com/obj/developer/card_7725860850543987496_ext/f5e2648b7f4c.wav",
+    "winChime": "https://lf-aihub.douyinvod.com/obj/developer/card_7725860850543987496_ext/1f29d96356f8.wav"
+  }
+}

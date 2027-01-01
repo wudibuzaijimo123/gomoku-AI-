@@ -1,0 +1,23 @@
+{
+  "AppID": "tt4f9a3927d1df989401",
+  "CardAppID": "tt8f8ef93311cb588422",
+  "PlanName": "天元智弈五子棋 - AlphaZero UCB AI 沉浸对弈作品",
+  "TemplateType": 5,
+  "CardRenderMode": 1,
+  "TemplateStyleType": 6,
+  "DataFetchMode": "dynamic",
+  "PrimaryColor": "#F6F1E6",
+  "BgMusicUrl": "https://lf-aihub.douyinvod.com/obj/developer/card_7725860850543987496_ext/ff1c09364f17.m4a",
+  "BgmConfig": {
+    "auto_play": true,
+    "landing_behavior": "pause",
+    "bgm_ducking_volume": 0.2
+  },
+  "Button": "完整对弈",
+  "ContentInfoList": [
+    {
+      "PageIndex": "pages/index/index",
+      "PageURL": "https://www.iesdouyin.com/share/microapp/?token=RjI1MTYzRjVCNzJCNzZueWV3ejF6&share_channel=copy"
+    }
+  ]
+}

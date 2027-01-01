@@ -1,0 +1,520 @@
+/* 天元智弈 · 沉浸式 AlphaZero 五子棋作品卡面（Lynx CSS 严格合规） */
+
+.widget-root {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #f6f1e6;
+  overflow: hidden;
+}
+
+.immersive-bg-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+}
+
+.immersive-bg-fallback {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-image: linear-gradient(165deg, #fbf7ee 0%, #f3ead8 55%, #e5d2b3 100%);
+  z-index: 0;
+}
+
+/* 顶部宿主白色状态栏与推荐标签可读性柔光保护层 */
+.immersive-top-scrim {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 102px;
+  background-image: linear-gradient(to bottom, rgba(30, 20, 10, 0.34) 0%, rgba(30, 20, 10, 0.14) 52%, rgba(30, 20, 10, 0) 100%);
+  z-index: 1;
+}
+
+/* 亮色画面底部宿主白色图标/作者文字保护遮罩（0% -> 34%） */
+.immersive-bottom-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 116px;
+  background-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.34) 100%);
+  z-index: 1;
+}
+
+.game-safe {
+  box-sizing: border-box;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+/* 顶部标题区 */
+.game-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  flex: 0 0 auto;
+}
+
+.head-left {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.seal-badge {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 5px;
+  border-radius: 5px;
+  background-color: #b23a2e;
+  border: 1px solid rgba(248, 224, 184, 0.65);
+  box-shadow: 0 2px 5px rgba(130, 32, 22, 0.26);
+  flex: 0 0 auto;
+}
+
+.seal-badge-txt {
+  color: #fdf6e8;
+  font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 13px;
+}
+
+.game-title {
+  color: #24190e;
+  font-family: "Songti SC", "STSong", "SimSun", Georgia, serif;
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 24px;
+  margin-right: 5px;
+  white-space: nowrap;
+}
+
+.v2-pill {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background-color: #2a2016;
+  flex: 0 0 auto;
+}
+
+.v2-pill-txt {
+  color: #f6e0b3;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.rule-chip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  margin-left: 4px;
+  border-radius: 999px;
+  background-color: rgba(184, 120, 36, 0.14);
+  border: 1px solid rgba(168, 108, 30, 0.34);
+  flex: 0 0 auto;
+}
+
+.rule-chip-txt {
+  color: #7d4e15;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+/* 围棋同款双色胜率条 */
+.wr-panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background-color: rgba(248, 240, 224, 0.86);
+  border: 1px solid rgba(138, 96, 40, 0.26);
+  flex: 0 0 auto;
+}
+
+.wr-top-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 5px;
+}
+
+.wr-black-txt {
+  color: #221a12;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 15px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.wr-white-txt {
+  color: #9e6318;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 15px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.wr-status-txt {
+  color: #5b4834;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: 6px;
+  margin-right: 6px;
+}
+
+.wr-status-win {
+  color: #15803d;
+}
+
+.wr-status-lose {
+  color: #c53030;
+}
+
+.wr-bar-track {
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background-color: #e9dcc5;
+}
+
+.wr-bar-black {
+  height: 100%;
+  background-image: linear-gradient(90deg, #1b1713 0%, #3d342a 100%);
+  transition: width 0.22s ease;
+}
+
+.wr-bar-white {
+  height: 100%;
+  background-image: linear-gradient(90deg, #d8a552 0%, #f1d49c 100%);
+  transition: width 0.22s ease;
+}
+
+/* 核心黄金榧木交互棋盘（双屏定高无裁切） */
+.board-shell {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border-radius: 14px;
+  background-image: linear-gradient(155deg, #6f4a22 0%, #4b3114 100%);
+  border: 1px solid rgba(235, 198, 128, 0.45);
+  box-shadow: 0 8px 20px rgba(48, 28, 10, 0.22);
+  flex: 0 0 auto;
+}
+
+.board-wood {
+  position: relative;
+  box-sizing: border-box;
+  width: 262px;
+  height: 262px;
+  border-radius: 8px;
+  background-image: linear-gradient(148deg, #edc782 0%, #dba75b 52%, #c28a40 100%);
+  border: 1px solid rgba(74, 46, 18, 0.42);
+  overflow: hidden;
+}
+
+.board-grid-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+.grid-line-h {
+  position: absolute;
+  height: 1px;
+  background-color: rgba(66, 39, 13, 0.72);
+  transform: translateY(-0.5px);
+}
+
+.grid-line-v {
+  position: absolute;
+  width: 1px;
+  background-color: rgba(66, 39, 13, 0.72);
+  transform: translateX(-0.5px);
+}
+
+.board-cells-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.board-row {
+  display: flex;
+  flex-direction: row;
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.board-cell {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  background-color: rgba(111, 74, 34, 0.01);
+}
+
+.board-cell-pressed {
+  background-color: rgba(64, 37, 11, 0.18);
+}
+
+.star-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background-color: #3c240d;
+}
+
+.forbid-mark {
+  color: #c53030;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 10px;
+  text-align: center;
+}
+
+.stone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84%;
+  height: 84%;
+  border-radius: 999px;
+  box-shadow: 0 2px 3px rgba(34, 18, 6, 0.35);
+}
+
+.stone-black {
+  background-image: radial-gradient(circle at 32% 28%, #6d7380 0%, #262930 36%, #0b0c0f 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.stone-white {
+  background-image: radial-gradient(circle at 32% 28%, #ffffff 0%, #f5f2eb 54%, #c7bfb1 100%);
+  border: 1px solid rgba(72, 52, 26, 0.28);
+}
+
+.stone-win {
+  border: 2px solid #f5b938;
+  box-shadow: 0 0 6px rgba(245, 185, 56, 0.85);
+}
+
+.last-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+}
+
+.last-dot-black {
+  background-color: #f3c452;
+  box-shadow: 0 0 5px rgba(243, 196, 82, 0.9);
+}
+
+.last-dot-white {
+  background-color: #b23a2e;
+  box-shadow: 0 0 5px rgba(178, 58, 46, 0.72);
+}
+
+/* 棋盘下紧凑控制条（宣纸木纹一体色） */
+.ctrl-strip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  flex: 0 0 auto;
+}
+
+.size-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background-color: rgba(247, 238, 220, 0.92);
+  border: 1px solid rgba(142, 95, 32, 0.38);
+  flex: 0 0 auto;
+}
+
+.size-btn-txt {
+  color: #5e3b10;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.diff-group {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  height: 30px;
+  padding: 2px;
+  border-radius: 999px;
+  background-color: rgba(247, 238, 220, 0.90);
+  border: 1px solid rgba(142, 95, 32, 0.32);
+  flex: 0 0 auto;
+}
+
+.diff-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.diff-item-on {
+  background-color: #2a2016;
+}
+
+.diff-txt {
+  color: #634d36;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.diff-txt-on {
+  color: #f8e5bd;
+}
+
+.reset-btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background-color: rgba(247, 238, 220, 0.92);
+  border: 1px solid rgba(142, 95, 32, 0.36);
+  flex: 0 0 auto;
+}
+
+.reset-btn-txt {
+  color: #543e27;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+/* 底部唯一自绘落地页入口 */
+.cta-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  flex: 0 0 auto;
+}
+
+.meta-caption {
+  color: #6c5740;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+
+.game-cta {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border-radius: 999px;
+  background-image: linear-gradient(135deg, #2d2217 0%, #44311e 100%);
+  border: 1px solid rgba(235, 198, 128, 0.65);
+  box-shadow: 0 6px 14px rgba(34, 20, 8, 0.26);
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.game-cta:active {
+  transform: scale(0.98);
+  opacity: 0.92;
+}
+
+.game-cta-txt {
+  color: #fae8c3;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 18px;
+  white-space: nowrap;
+}
