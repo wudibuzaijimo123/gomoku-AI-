@@ -70,8 +70,14 @@
 
 ## 快速开玩
 
-- 直接双击打开 `index.html` 即可离线畅玩（权重通过本地 `models/` 异步加载）。
-- 或启动本地静态服务器享受 Web Worker 并发与后台预推演（**纯浏览器 JS 引擎**）：
+- **一键启动（推荐，自动打开浏览器 + 输出可点击地址）**：双击 `start_web.bat`，或在目录内执行：
+  ```powershell
+  cd /d "E://抖音游戏//五子棋"
+  python serve_game.py
+  ```
+  会自动打开并打印 `http://127.0.0.1:8088/index.html`（端口被占用会自动换下一个），Ctrl+左键也能直接点开。
+- 直接双击打开 `index.html` 也可离线畅玩（权重通过本地 `models/` 异步加载）。
+- 或使用 Python 原生静态服务器（**纯浏览器 JS 引擎**，不会自动弹浏览器）：
   ```powershell
   cd /d "E://抖音游戏//五子棋"
   python -m http.server 8088 --bind 127.0.0.1
