@@ -3,7 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="theme-color" content="#f4efe4" id="themeColorMeta" />
   <title>天元智弈 · AlphaZero UCB 轻量五子棋 AI</title>
+  <script>
+    // Apply saved theme before first paint (default: light / white theme)
+    (function () {
+      try {
+        var t = localStorage.getItem('gomoku_theme');
+        document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
   <link rel="stylesheet" href="style.css" />
   <script>
     // Mobile zoom lock: fast taps on stones/buttons must never double-tap or pinch zoom the page.
@@ -48,6 +60,7 @@
         <button class="btn-ghost" id="btnModelInfo" title="查看神经网络架构与训练数据">
           <span>🧠</span> 训练档案
         </button>
+        <button class="btn-icon btn-theme" id="btnTheme" title="切换为深色主题" aria-label="切换主题">🌙 深色</button>
         <div class="sound-ctrl">
           <button class="btn-icon btn-sound" id="btnSound" title="音效：开（点击静音）" aria-label="音效开关">🔊 音效</button>
           <label class="vol-wrap" title="落子音量（0–100%）">

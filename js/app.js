@@ -637,9 +637,11 @@
     const g = wrChartCtx;
     g.clearRect(0, 0, w, h);
 
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+
     // 50% dashed balance line
     g.save();
-    g.strokeStyle = 'rgba(255,255,255,0.14)';
+    g.strokeStyle = isLight ? 'rgba(90, 70, 40, 0.22)' : 'rgba(255,255,255,0.14)';
     g.setLineDash([4, 4]);
     g.lineWidth = 1;
     g.beginPath();
@@ -664,9 +666,15 @@
 
     // Area gradient fill under curve
     const grad = g.createLinearGradient(0, padY, 0, h - padY);
-    grad.addColorStop(0, 'rgba(52, 211, 153, 0.34)');
-    grad.addColorStop(0.5, 'rgba(52, 211, 153, 0.08)');
-    grad.addColorStop(1, 'rgba(248, 113, 113, 0.14)');
+    if (isLight) {
+      grad.addColorStop(0, 'rgba(13, 138, 95, 0.26)');
+      grad.addColorStop(0.5, 'rgba(13, 138, 95, 0.07)');
+      grad.addColorStop(1, 'rgba(196, 60, 60, 0.10)');
+    } else {
+      grad.addColorStop(0, 'rgba(52, 211, 153, 0.34)');
+      grad.addColorStop(0.5, 'rgba(52, 211, 153, 0.08)');
+      grad.addColorStop(1, 'rgba(248, 113, 113, 0.14)');
+    }
 
     g.beginPath();
     g.moveTo(coords[0][0], h - padY);
@@ -679,7 +687,7 @@
     // Crisp Win-Rate Line
     g.beginPath();
     coords.forEach(([x, y], idx) => { if (idx === 0) g.moveTo(x, y); else g.lineTo(x, y); });
-    g.strokeStyle = '#34d399';
+    g.strokeStyle = isLight ? '#0d8a5f' : '#34d399';
     g.lineWidth = 2.2;
     g.lineJoin = 'round';
     g.stroke();
@@ -688,14 +696,14 @@
     const last = coords[coords.length - 1];
     g.beginPath();
     g.arc(last[0], last[1], 4, 0, Math.PI * 2);
-    g.fillStyle = '#34d399';
+    g.fillStyle = isLight ? '#0d8a5f' : '#34d399';
     g.fill();
     g.lineWidth = 1.5;
-    g.strokeStyle = '#0f131a';
+    g.strokeStyle = isLight ? '#fffdf8' : '#0f131a';
     g.stroke();
 
     // Subtle labels
-    g.fillStyle = 'rgba(147, 161, 184, 0.75)';
+    g.fillStyle = isLight ? 'rgba(90, 80, 65, 0.9)' : 'rgba(147, 161, 184, 0.75)';
     g.font = '600 10px Consolas, sans-serif';
     g.fillText('100%', 8, 12);
     g.fillText('50%', 8, h / 2 - 3);
@@ -1267,6 +1275,34 @@
   ['pointerdown', 'touchstart', 'touchend', 'pointerup', 'click'].forEach((evt) => {
     window.addEventListener(evt, () => audio.unlock(), { capture: true, passive: true });
   });
+
+  // Theme toggle (light/white default <-> dark)
+  const btnTheme = document.getElementById('btnTheme');
+  const themeColorMeta = document.getElementById('themeColorMeta');
+
+  function applyTheme(theme, persist) {
+    const isDark = theme === 'dark';
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    if (themeColorMeta) themeColorMeta.setAttribute('content', isDark ? '#0f131a' : '#f4efe4');
+    if (btnTheme) {
+      btnTheme.textContent = isDark ? '☀️ 浅色' : '🌙 深色';
+      btnTheme.title = isDark ? '切换为浅色主题' : '切换为深色主题';
+    }
+    if (persist) {
+      try { localStorage.setItem('gomoku_theme', isDark ? 'dark' : 'light'); } catch (e) {}
+    }
+    drawWinrateChart();
+  }
+
+  if (btnTheme) {
+    btnTheme.addEventListener('click', () => {
+      const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      applyTheme(cur === 'dark' ? 'light' : 'dark', true);
+      audio.unlock();
+      audio.playTick();
+    });
+  }
+  applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light', false);
 
   const btnSound = document.getElementById('btnSound');
   const volumeSlider = document.getElementById('volumeSlider');
