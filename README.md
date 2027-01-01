@@ -74,9 +74,9 @@
 - 或启动本地静态服务器享受 Web Worker 并发与后台预推演（**纯浏览器 JS 引擎**）：
   ```powershell
   cd /d "E://抖音游戏//五子棋"
-  python -m http.server 8088
+  python -m http.server 8088 --bind 127.0.0.1
   ```
-  保持该窗口运行，浏览器打开 `http://localhost:8088/` 或 `http://127.0.0.1:8088/`。
+  保持该窗口运行，终端会输出可直接 Ctrl+左键 点击的地址：`http://127.0.0.1:8088/`。
 - 想用**本地 C++ 16 线程加速引擎**（比浏览器 JS 快很多）：
   ```powershell
   cd /d "E://抖音游戏//五子棋"
