@@ -1,0 +1,23 @@
+# Python virtual environments & caches
+training/.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Raw downloaded datasets (large / non-commercial offline only — run training/fetch_datasets.py to regenerate)
+training/datasets/
+training/processed/
+training/processed_v2/
+training/checkpoints/
+training/checkpoints_v2/
+
+# Compiled local Windows binaries & large F32 model copy
+*.exe
+*.o
+models/gomoku_az_master_f32.bin
+
+# IDE / OS junk
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <title>天元智弈 · AlphaZero UCB 轻量五子棋 AI</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <span class="dot-b"></span><span class="dot-w"></span>
+        </div>
+        <div class="brand-text">
+          <h1>天元智弈 <span class="badge-az">AlphaZero · UCB</span></h1>
+          <p class="subtitle" id="modelSubtitle">GomokuNanoNet 轻量策略价值网络 · MCTS-PUCT 实时搜索</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="btn-ghost" id="btnOpenings" title="26标准开局与民间阵法">
+          <span>📜</span> 阵法图谱
+        </button>
+        <button class="btn-ghost" id="btnModelInfo" title="查看神经网络架构与训练数据">
+          <span>🧠</span> 训练档案
+        </button>
+        <button class="btn-icon" id="btnSound" title="音效开关" aria-label="音效开关">🔊</button>
+      </div>
+    </header>
+
+    <!-- Main 2-Column Workspace -->
+    <main class="workspace">
+      <!-- Left: Board Stage -->
+      <section class="board-stage">
+        <!-- Live Win-Rate Bar + Opening Badge -->
+        <div class="board-hud">
+          <div class="opening-pill" id="openingBadge">
+            <span class="pill-tag">阵法识别</span>
+            <span class="pill-text" id="openingText">等待开局 · 支持 26 标准开局与经典阵法识别</span>
+          </div>
+          <div class="winrate-wrap" title="基于神经网络 Value Head 与 MCTS-UCB 回传价值估计">
+            <div class="winrate-labels">
+              <span class="wr-b">黑胜率 <strong id="wrBlackTxt">50.0%</strong></span>
+              <span class="wr-mid" id="turnStatusTxt">黑方落子</span>
+              <span class="wr-w">白胜率 <strong id="wrWhiteTxt">50.0%</strong></span>
+            </div>
+            <div class="winrate-bar">
+              <div class="winrate-fill-black" id="wrBlackBar" style="width: 50%"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kaya Wood 15x15 Canvas -->
+        <div class="board-frame" id="boardFrame">
+          <canvas id="boardCanvas" width="720" height="720"></canvas>
+          <div class="thinking-banner hidden" id="thinkingBanner">
+            <span class="spinner"></span>
+            <span id="thinkingText">AlphaZero UCB 搜索中...</span>
+          </div>
+          <div class="result-overlay hidden" id="resultOverlay">
+            <div class="result-card">
+              <div class="result-icon" id="resultIcon">🏆</div>
+              <h2 id="resultTitle">黑棋胜！</h2>
+              <p id="resultSub">五子连珠，妙手绝杀</p>
+              <div class="result-btns">
+                <button class="btn-primary" id="btnOverlayNew">再来一局</button>
+                <button class="btn-secondary" id="btnOverlayReview">查看棋盘</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Action Dock under Board -->
+        <div class="board-dock">
+          <button class="btn-primary" id="btnNewGame">新对局</button>
+          <button class="btn-secondary" id="btnUndo">悔棋</button>
+          <button class="btn-secondary" id="btnHint">AI 支招</button>
+          <button class="btn-toggle active" id="btnToggleUCB">UCB 透视</button>
+          <button class="btn-toggle" id="btnToggleNums">手数</button>
+        </div>
+      </section>
+
+      <!-- Right: AlphaZero Controls & Live UCB Telemetry -->
+      <aside class="control-panel">
+        <!-- Difficulty Selector -->
+        <div class="panel-card">
+          <div class="card-title">AI 难度等级</div>
+          <div class="diff-grid" id="diffGrid">
+            <button class="diff-btn" data-diff="easy">
+              <span class="diff-name">初级</span>
+              <span class="diff-sub">入门棋童 · 360次UCB</span>
+            </button>
+            <button class="diff-btn active" data-diff="medium">
+              <span class="diff-name">中级</span>
+              <span class="diff-sub">阵法棋手 · 3600次UCB</span>
+            </button>
+            <button class="diff-btn" data-diff="hard">
+              <span class="diff-name">高级</span>
+              <span class="diff-sub">宗师 · 万级UCB+预推演</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Mode & Side Selector -->
+        <div class="panel-card">
+          <div class="card-title">对弈模式与规则</div>
+          <div class="side-row">
+            <button class="seg-btn active" data-mode="human_black">执黑先手</button>
+            <button class="seg-btn" data-mode="human_white">执白后手</button>
+            <button class="seg-btn" data-mode="ai_vs_ai">AI 自弈</button>
+          </div>
+          <div class="rule-row">
+            <button class="rule-btn active" data-rule="renju" title="国际连珠专业规则：黑棋禁三三、四四、长连，白棋无禁手可抓禁">⚖️ 专业黑先禁手 (RIF)</button>
+            <button class="rule-btn" data-rule="freestyle" title="无禁手自由规则：先连五者胜">🎯 无禁手自由</button>
+          </div>
+          <div class="renju-subrow" id="renjuSubRow">
+            <label class="chk-label" title="开启时棋盘标红“禁”并防误触；关闭即职业赛场暗禁判负（落禁手直接判白胜）">
+              <input type="checkbox" id="chkShowForbidden" checked />
+              <span>明示禁手点（关=触禁直接判负）</span>
+            </label>
+            <button class="swap-btn hidden" id="btnSwap3" title="职业赛场三手交换：开局第3手后可互换黑白执子权">⇄ 三手交换</button>
+          </div>
+          <div class="quick-formations">
+            <span class="qf-label">快捷摆阵：</span>
+            <button class="qf-chip" data-preset="d4">花月局</button>
+            <button class="qf-chip" data-preset="i7">浦月局</button>
+            <button class="qf-chip" data-preset="f_bagua">八卦阵</button>
+            <button class="qf-chip" data-preset="f_meihua">梅花阵</button>
+            <button class="qf-chip" data-preset="f_sword">利剑阵</button>
+          </div>
+        </div>
+
+        <!-- Live AlphaGo PUCT (UCB) Search Console -->
+        <div class="panel-card ucb-card">
+          <div class="card-header-row">
+            <span class="card-title">MCTS · PUCT (UCB) 搜索监控</span>
+            <span class="ucb-meta" id="ucbSummary">等待搜索</span>
+          </div>
+          <div class="ucb-formula">
+            UCB(s,a) = Q(s,a) + c<sub>puct</sub> · P(s,a) · √N(s) / (1 + N(s,a))
+          </div>
+          <div class="ponder-strip" id="ponderStrip">
+            <span class="ponder-dot"></span>
+            <span id="ponderText">后台预推演待命（中/高级难度在您思考时自动提前推演上万种变化）</span>
+          </div>
+          <div class="ucb-table-wrap">
+            <table class="ucb-table">
+              <thead>
+                <tr>
+                  <th>落点</th>
+                  <th>访问 N</th>
+                  <th>先验 P</th>
+                  <th>价值 Q</th>
+                  <th>探索 U</th>
+                  <th>胜率</th>
+                </tr>
+              </thead>
+              <tbody id="ucbTableBody">
+                <tr><td colspan="6" class="ucb-empty">落子或点击“AI 支招”查看实时 UCB 搜索树</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Compact Model Info Footer Card -->
+        <div class="panel-card model-mini-card">
+          <div class="mini-stat">
+            <span class="ms-label">模型参数量</span>
+            <strong class="ms-val" id="statParams">加载中...</strong>
+          </div>
+          <div class="mini-stat">
+            <span class="ms-label">权重体积</span>
+            <strong class="ms-val" id="statSize">-- KB</strong>
+          </div>
+          <div class="mini-stat">
+            <span class="ms-label">训练局面(含D4)</span>
+            <strong class="ms-val" id="statStates">--</strong>
+          </div>
+          <div class="mini-stat">
+            <span class="ms-label">状态</span>
+            <strong class="ms-val ok" id="statEngine">初始化...</strong>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Modal: 26 Openings & Classic Formations Encyclopedia -->
+  <div class="modal-backdrop hidden" id="modalOpenings">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3>📜 五子棋 26 种标准开局 &amp; 经典阵法图谱</h3>
+        <button class="modal-close" data-close="modalOpenings">✕</button>
+      </div>
+      <div class="modal-tabs" id="openingTabs">
+        <button class="tab-btn active" data-tab="formations">经典阵法与必胜谱 (7)</button>
+        <button class="tab-btn" data-tab="direct">直指开局 (13)</button>
+        <button class="tab-btn" data-tab="indirect">斜指开局 (13)</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-tip">点击任意阵法或开局即可一键摆盘，直接与 AlphaZero AI 展开实战演练（支持全盘 8 种对称实时识别）。</p>
+        <div class="opening-grid" id="openingGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Model Architecture & AlphaGo/KataGo Training Report -->
+  <div class="modal-backdrop hidden" id="modalModelInfo">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-head">
+        <h3>🧠 AlphaZero / KataGo-Nano 模型与训练档案</h3>
+        <button class="modal-close" data-close="modalModelInfo">✕</button>
+      </div>
+      <div class="modal-body" id="modelInfoBody">
+        <p>正在加载模型元数据...</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Zero-CORS Weights & Meta Bundles (works on both file:// and http://) -->
+  <script src="models/gomoku_az_v1_weights.js"></script>
+  <script src="models/gomoku_az_meta.js"></script>
+  <script src="models/master_opening_book.js"></script>
+  <!-- Core Game & AI Scripts -->
+  <script src="js/openings.js"></script>
+  <script src="js/renju_rules.js"></script>
+  <script src="js/nn_inference.js"></script>
+  <script src="js/mcts_ucb.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
