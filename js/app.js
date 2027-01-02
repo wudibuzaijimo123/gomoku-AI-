@@ -143,7 +143,7 @@
 
   function loadWeightsScriptAsync(onOk, onErr) {
     const s = document.createElement('script');
-    s.src = 'models/gomoku_az_v1_weights.js?v=16';
+    s.src = 'models/gomoku_az_v1_weights.js?v=17';
     s.async = true;
     s.onload = () => {
       if (window.GOMOKU_MODEL_B64) onOk(window.GOMOKU_MODEL_B64);
@@ -158,7 +158,10 @@
     const startWithPayload = (payload) => {
       if (window.__gomokuEngineBooted) return;
       window.__gomokuEngineBooted = true;
-      bootWithPayload(Object.assign({}, payload, { masterBook: window.GOMOKU_MASTER_BOOK || null }));
+      bootWithPayload(Object.assign({}, payload, {
+        masterBook: window.GOMOKU_MASTER_BOOK || null,
+        rifBook: window.GOMOKU_RIF_BOOK || null,
+      }));
     };
     const fail = (err) => {
       console.error('Model load failed:', err);
@@ -171,7 +174,7 @@
     const isPhone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || window.innerWidth < 700;
     if (!window.GOMOKU_MASTER_BOOK && !isPhone) {
       const bs = document.createElement('script');
-      bs.src = 'models/master_opening_book.js?v=16';
+      bs.src = 'models/master_opening_book.js?v=17';
       bs.async = true;
       document.head.appendChild(bs);
     }
@@ -192,7 +195,7 @@
     }
 
     // Over http(s): fetch compact binary asynchronously — page/board renders immediately.
-    fetch('models/gomoku_az_v1.bin?v=16', { cache: 'force-cache' })
+    fetch('models/gomoku_az_v1.bin?v=17', { cache: 'force-cache' })
       .then((r) => {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.arrayBuffer();
@@ -215,7 +218,7 @@
     let useWorker = location.protocol === 'http:' || location.protocol === 'https:';
     if (useWorker) {
       try {
-        worker = new Worker('js/ai_worker.js');
+        worker = new Worker('js/ai_worker.js?v=17');
         worker.onmessage = handleWorkerMessage;
         worker.onerror = function () {
           worker = null;
@@ -235,7 +238,7 @@
       localNet = new window.GomokuNN.GomokuNanoNetJS();
       if (payload.b64) localNet.loadFromBase64(payload.b64);
       else localNet.loadFromArrayBuffer(payload.buffer);
-      localMCTS = new window.GomokuMCTS.AlphaZeroMCTS(localNet, payload.masterBook || null);
+      localMCTS = new window.GomokuMCTS.AlphaZeroMCTS(localNet, payload.masterBook || null, payload.rifBook || null);
       onEngineReady(localNet.paramCount, '本地引擎就绪');
     } catch (e) {
       statEngine.textContent = '加载失败';
@@ -1038,7 +1041,10 @@
           const reasonMap = {
             MCTS_UCB: `推演 ${res.sims.toLocaleString()} 变化 · 深${res.maxDepth || 1}层 · ${res.elapsedMs}ms`,
             MCTS_UCB_CPP16: `C++16线程 ${res.sims.toLocaleString()}变化(${res.nnEvals}CNN) · ${res.elapsedMs}ms`,
-            MCTS_UCB_BOOK: `大师定式+UCB ${res.sims.toLocaleString()} 变化 · ${res.elapsedMs}ms`,
+            MCTS_UCB_BOOK: `26开局定式+UCB ${res.sims.toLocaleString()} 变化 · ${res.elapsedMs}ms`,
+            STRONG_DEF_UCB: `强防反制+UCB ${res.sims.toLocaleString()} 变化 · ${res.elapsedMs}ms`,
+            BOOK_DEFENSE: `26开局职业定式防线 · ${res.elapsedMs}ms`,
+            FORCED_LIVE3: `必防活三/四三 · ${res.elapsedMs}ms`,
             VCF_KILL: `VCF 连续冲四绝杀 (${res.vcfNodes}节点) · ${res.elapsedMs}ms`,
             VCT_KILL: `VCT 连续活三冲四绝杀 (${res.vcfNodes}节点) · ${res.elapsedMs}ms`,
             VCT_KILL_CPP: `C++深层VCT绝杀 (${res.vcfNodes}节点) · ${res.elapsedMs}ms`,
@@ -1311,7 +1317,7 @@
         <div class="meta-box"><span>轻量模型参数量</span><strong>${meta.inference_params.toLocaleString()}</strong></div>
         <div class="meta-box"><span>FP16 权重文件大小</span><strong>${meta.weights_size_kb} KB</strong></div>
         <div class="meta-box"><span>监督阶段 Top-1 准确率</span><strong>${meta.sl_best_val_top1_pct}%</strong></div>
-        <div class="meta-box"><span>冠军对阵强力规则AI胜率</span><strong>${meta.final_champion_vs_heuristic_wr_pct}%</strong></div>
+        <div class="meta-box"><span>对基准引擎评估胜率</span><strong>${meta.final_champion_vs_heuristic_wr_pct}%</strong></div>
       </div>
 
       <div class="meta-sec-title">1. 网络架构与搜索算法（小参数 · 强表达）</div>
@@ -1332,7 +1338,7 @@
       <div class="meta-sec-title">3. AlphaGo SL → KataGo/AlphaZero UCB 自对弈迭代历程</div>
       <table class="meta-table">
         <thead>
-          <tr><th>代数</th><th>阶段</th><th>累计自弈局数</th><th>代际擂台胜率</th><th>对强启发式胜率</th><th>大师Top1</th><th>状态</th></tr>
+          <tr><th>代数</th><th>阶段</th><th>累计自弈局数</th><th>内部代际擂台</th><th>对内部基准引擎</th><th>大师Top1</th><th>状态</th></tr>
         </thead>
         <tbody>${rlRows}</tbody>
       </table>

@@ -4,7 +4,7 @@
  */
 'use strict';
 
-importScripts('nn_inference.js', 'renju_rules.js', 'mcts_ucb.js');
+importScripts('nn_inference.js?v=17', 'renju_rules.js?v=17', '../models/rif_opening_book.js?v=17', 'mcts_ucb.js?v=17');
 
 let net = null;
 let mcts = null;
@@ -50,7 +50,7 @@ self.onmessage = function (ev) {
       net = new self.GomokuNN.GomokuNanoNetJS();
       if (msg.b64) net.loadFromBase64(msg.b64);
       else if (msg.buffer) net.loadFromArrayBuffer(msg.buffer);
-      mcts = new self.GomokuMCTS.AlphaZeroMCTS(net, msg.masterBook || null);
+      mcts = new self.GomokuMCTS.AlphaZeroMCTS(net, msg.masterBook || null, msg.rifBook || self.GOMOKU_RIF_BOOK || null);
       self.postMessage({ type: 'ready', paramCount: net.paramCount });
     } catch (err) {
       self.postMessage({ type: 'error', message: String(err && err.message ? err.message : err) });
