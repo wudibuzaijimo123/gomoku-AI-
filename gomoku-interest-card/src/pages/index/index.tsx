@@ -1393,13 +1393,13 @@ export default function Index() {
                                       </Text>
                                     ) : isLast ? (
                                       <View
-                                        className="h-1.5 w-1.5 rounded-full"
+                                        className="h-1 w-1 rounded-full"
                                         style={{
                                           backgroundColor: v === 1 ? '#F3C452' : '#B23A2E',
                                           boxShadow:
                                             v === 1
-                                              ? '0 0 5px rgba(243, 196, 82, 0.9)'
-                                              : '0 0 5px rgba(178, 58, 46, 0.75)',
+                                              ? '0 0 3px rgba(243, 196, 82, 0.85)'
+                                              : '0 0 3px rgba(178, 58, 46, 0.72)',
                                         }}
                                       />
                                     ) : null}
@@ -1737,7 +1737,7 @@ export default function Index() {
                   { label: '模型参数量', val: `${MODEL_TRAINING_META.params.toLocaleString()} 参` },
                   { label: '权重体积', val: `${MODEL_TRAINING_META.weightsKb} KB (FP16)` },
                   { label: '训练局面（含D4）', val: '381.1 万局' },
-                  { label: '启发式对战评估', val: `${MODEL_TRAINING_META.vsHeuristicWr}% 胜率` },
+                  { label: '对基准引擎评估', val: `${MODEL_TRAINING_META.vsHeuristicWr}% 胜率` },
                 ].map((stat) => (
                   <View
                     key={stat.label}
@@ -1764,7 +1764,7 @@ export default function Index() {
                     UCB(s, a) = Q(s, a) + c_puct · P(s, a) · √N(s) / (1 + N(s, a))
                   </Text>
                   <Text className="mt-1 block text-xs" style={{ color: inkSub }}>
-                    融合 KataGo FPU、Zobrist 置换表、12 层 VCF 连冲算杀与 VCT 活三绝杀校验。
+                    融合 26 开局职业防线库、KataGo FPU、Zobrist 置换表、10–14 层 VCF/VCT 攻防算杀（2500 节点防守推演）与活三/四三必防校验。
                   </Text>
                 </View>
               </View>

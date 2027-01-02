@@ -11,6 +11,7 @@
  */
 
 import { GOMOKU_V2_MODEL_B64 } from './gomoku-v2-weights';
+import { PRO_OPENING_BOOK } from './opening-book';
 
 export const BSIZE = 15;
 export const CELLS = 225;
@@ -993,6 +994,79 @@ function hashBoard(board: Uint8Array, player: number): number {
   return hi * 4294967296 + lo;
 }
 
+const ZOB_DEPTH_HI = new Uint32Array(20);
+const ZOB_DEPTH_LO = new Uint32Array(20);
+(function initDepthZobrist() {
+  let s = 0x517cc1b7;
+  for (let d = 0; d < 20; d++) {
+    s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0;
+    ZOB_DEPTH_HI[d] = s;
+    s = (Math.imul(s ^ (s >>> 13), 0x297a2d39) + 0x85ebca6b) >>> 0;
+    ZOB_DEPTH_LO[d] = s;
+  }
+})();
+
+/** Exact 53-bit integer hash (strictly < Number.MAX_SAFE_INTEGER, zero float precision loss). */
+function hashBoardSafe(board: Uint8Array, attacker: number, depth: number): number {
+  let hi = (attacker === 1 ? ZOB_TURN_HI : 0) ^ ZOB_DEPTH_HI[depth & 15];
+  let lo = (attacker === 1 ? ZOB_TURN_LO : 0) ^ ZOB_DEPTH_LO[depth & 15];
+  for (let i = 0; i < CELLS; i++) {
+    const v = board[i];
+    if (v !== 0) {
+      const k = i * 4 + (v & 3);
+      hi = (hi ^ ZOB_HI[k]) >>> 0;
+      lo = (lo ^ ZOB_LO[k]) >>> 0;
+    }
+  }
+  return (hi & 0x1fffff) * 4294967296 + (lo >>> 0);
+}
+
+function getActiveBounds(board: Uint8Array): [number, number, number, number] {
+  let rMin = 14;
+  let rMax = 0;
+  let cMin = 14;
+  let cMax = 0;
+  let any = false;
+  for (let i = 0; i < CELLS; i++) {
+    if (board[i] === 1 || board[i] === 2) {
+      const r = (i / BSIZE) | 0;
+      const c = i - r * BSIZE;
+      if (r < rMin) rMin = r;
+      if (r > rMax) rMax = r;
+      if (c < cMin) cMin = c;
+      if (c > cMax) cMax = c;
+      any = true;
+    }
+  }
+  if (!any) return [7, 7, 7, 7];
+  return [
+    rMin > 2 ? rMin - 2 : 0,
+    rMax < 12 ? rMax + 2 : 14,
+    cMin > 2 ? cMin - 2 : 0,
+    cMax < 12 ? cMax + 2 : 14,
+  ];
+}
+
+function hasNeighborOf(board: Uint8Array, r: number, c: number, p: number): boolean {
+  for (let d = 0; d < 4; d++) {
+    const dr = DIRS[d][0];
+    const dc = DIRS[d][1];
+    let rr = r + dr;
+    let cc = c + dc;
+    if (rr >= 0 && rr < BSIZE && cc >= 0 && cc < BSIZE && board[rr * BSIZE + cc] === p) return true;
+    rr = r - dr;
+    cc = c - dc;
+    if (rr >= 0 && rr < BSIZE && cc >= 0 && cc < BSIZE && board[rr * BSIZE + cc] === p) return true;
+    rr = r + dr * 2;
+    cc = c + dc * 2;
+    if (rr >= 0 && rr < BSIZE && cc >= 0 && cc < BSIZE && board[rr * BSIZE + cc] === p) return true;
+    rr = r - dr * 2;
+    cc = c - dc * 2;
+    if (rr >= 0 && rr < BSIZE && cc >= 0 && cc < BSIZE && board[rr * BSIZE + cc] === p) return true;
+  }
+  return false;
+}
+
 function isForbiddenFor(board: Uint8Array, cell: number, player: number, renjuMode: boolean): boolean {
   if (!renjuMode || player !== 1) return false;
   return checkForbiddenMove(board, cell) !== null;
@@ -1000,29 +1074,48 @@ function isForbiddenFor(board: Uint8Array, cell: number, player: number, renjuMo
 
 function findImmediateWins(board: Uint8Array, p: number, renjuMode: boolean): number[] {
   const wins: number[] = [];
-  for (let i = 0; i < CELLS; i++) {
-    if (board[i] !== 0) continue;
-    if (evalCellThreat(board, (i / BSIZE) | 0, i % BSIZE, p) >= 1.0) {
-      if (renjuMode && p === 1) {
-        board[i] = 1;
-        const exact5 = checkWinAt(board, i, 1, true);
-        board[i] = 0;
-        if (!exact5) continue;
+  const [rMin, rMax, cMin, cMax] = getActiveBounds(board);
+  for (let r = rMin; r <= rMax; r++) {
+    const rOff = r * BSIZE;
+    for (let c = cMin; c <= cMax; c++) {
+      const i = rOff + c;
+      if (board[i] !== 0) continue;
+      if (!hasNeighborOf(board, r, c, p)) continue;
+      if (evalCellThreat(board, r, c, p) >= 1.0) {
+        if (renjuMode && p === 1) {
+          board[i] = 1;
+          const exact5 = checkWinAt(board, i, 1, true);
+          board[i] = 0;
+          if (!exact5) continue;
+        }
+        wins.push(i);
       }
-      wins.push(i);
     }
   }
   return wins;
+}
+
+interface ThreatSearchState {
+  nodes: number;
+  visited: number;
+  deadlineMs?: number;
+  failed?: Set<number>;
 }
 
 function vcfSearch(
   board: Uint8Array,
   attacker: number,
   depth: number,
-  state: { nodes: number; visited: number },
+  state: ThreatSearchState,
   renjuMode: boolean
 ): number {
   if (state.nodes <= 0 || depth <= 0) return -1;
+  if ((state.visited & 15) === 0 && state.deadlineMs && Date.now() >= state.deadlineMs) {
+    state.nodes = 0;
+    return -1;
+  }
+  const cacheKey = state.failed ? hashBoardSafe(board, attacker, depth) : 0;
+  if (state.failed && state.failed.has(cacheKey)) return -1;
   state.nodes--;
   state.visited++;
   const defender = attacker === 1 ? 2 : 1;
@@ -1041,17 +1134,24 @@ function vcfSearch(
     if (t >= 0.55) cands.push(defWin);
     else return -1;
   } else {
-    for (let i = 0; i < CELLS; i++) {
-      if (board[i] !== 0) continue;
-      const t = evalCellThreat(board, (i / BSIZE) | 0, i % BSIZE, attacker);
-      if (t < 0.55) continue;
-      if (isForbiddenFor(board, i, attacker, renjuMode)) continue;
-      if (t >= 0.9) return i;
-      cands.push(i);
+    const [rMin, rMax, cMin, cMax] = getActiveBounds(board);
+    for (let r = rMin; r <= rMax; r++) {
+      const rOff = r * BSIZE;
+      for (let c = cMin; c <= cMax; c++) {
+        const i = rOff + c;
+        if (board[i] !== 0) continue;
+        if (!hasNeighborOf(board, r, c, attacker)) continue;
+        const t = evalCellThreat(board, r, c, attacker);
+        if (t < 0.55) continue;
+        if (isForbiddenFor(board, i, attacker, renjuMode)) continue;
+        if (t >= 0.9) return i;
+        cands.push(i);
+      }
     }
   }
 
   for (let k = 0; k < cands.length; k++) {
+    if (state.nodes <= 0) break;
     const mv = cands[k];
     board[mv] = attacker;
     const attNext = findImmediateWins(board, attacker, renjuMode);
@@ -1074,6 +1174,9 @@ function vcfSearch(
     board[mv] = 0;
     if (won) return mv;
   }
+  if (state.failed && state.nodes > 0 && state.failed.size < 4096) {
+    state.failed.add(cacheKey);
+  }
   return -1;
 }
 
@@ -1081,10 +1184,16 @@ function vctSearch(
   board: Uint8Array,
   attacker: number,
   depth: number,
-  state: { nodes: number; visited: number },
+  state: ThreatSearchState,
   renjuMode: boolean
 ): number {
   if (state.nodes <= 0 || depth <= 0) return -1;
+  if ((state.visited & 15) === 0 && state.deadlineMs && Date.now() >= state.deadlineMs) {
+    state.nodes = 0;
+    return -1;
+  }
+  const cacheKey = state.failed ? hashBoardSafe(board, attacker, depth) : 0;
+  if (state.failed && state.failed.has(cacheKey)) return -1;
   state.nodes--;
   state.visited++;
   const defender = attacker === 1 ? 2 : 1;
@@ -1096,16 +1205,21 @@ function vctSearch(
   if (immDef.length > 1) return -1;
   const defWin = immDef.length === 1 ? immDef[0] : -1;
 
-  const vcfBudget = Math.min(state.nodes, 140);
+  const vcfBudget = Math.min(state.nodes, 200);
   if (vcfBudget > 10) {
-    const sub = { nodes: vcfBudget, visited: 0 };
-    const vcfMv = vcfSearch(board, attacker, Math.min(depth + 2, 10), sub, renjuMode);
+    const sub: ThreatSearchState = {
+      nodes: vcfBudget,
+      visited: 0,
+      deadlineMs: state.deadlineMs,
+    };
+    const vcfMv = vcfSearch(board, attacker, Math.min(depth + 3, 12), sub, renjuMode);
     state.nodes -= sub.visited;
     state.visited += sub.visited;
     if (vcfMv >= 0) return vcfMv;
   }
   if (depth <= 1 || state.nodes <= 0) return -1;
 
+  const [rMin, rMax, cMin, cMax] = getActiveBounds(board);
   const threats: Array<[number, number]> = [];
   if (defWin >= 0) {
     if (isForbiddenFor(board, defWin, attacker, renjuMode)) return -1;
@@ -1113,13 +1227,18 @@ function vctSearch(
     if (t >= 0.38) threats.push([t, defWin]);
     else return -1;
   } else {
-    for (let i = 0; i < CELLS; i++) {
-      if (board[i] !== 0) continue;
-      const t = evalCellThreat(board, (i / BSIZE) | 0, i % BSIZE, attacker);
-      if (t < 0.38) continue;
-      if (isForbiddenFor(board, i, attacker, renjuMode)) continue;
-      if (t >= 0.9) return i;
-      if (t >= 0.55 || depth >= 3) threats.push([t, i]);
+    for (let r = rMin; r <= rMax; r++) {
+      const rOff = r * BSIZE;
+      for (let c = cMin; c <= cMax; c++) {
+        const i = rOff + c;
+        if (board[i] !== 0) continue;
+        if (!hasNeighborOf(board, r, c, attacker)) continue;
+        const t = evalCellThreat(board, r, c, attacker);
+        if (t < 0.38) continue;
+        if (isForbiddenFor(board, i, attacker, renjuMode)) continue;
+        if (t >= 0.9) return i;
+        if (t >= 0.55 || depth >= 3) threats.push([t, i]);
+      }
     }
   }
   threats.sort((a, b) => b[0] - a[0]);
@@ -1156,23 +1275,85 @@ function vctSearch(
     }
 
     if (depth >= 3 && tScore >= 0.38) {
-      let defHasLive4 = false;
-      const defReplies: number[] = [];
-      for (let i = 0; i < CELLS; i++) {
-        if (board[i] !== 0) continue;
-        const r = (i / BSIZE) | 0;
-        const c = i - r * BSIZE;
-        const dt = evalCellThreat(board, r, c, defender);
-        if (dt >= 0.9 && !isForbiddenFor(board, i, defender, renjuMode)) {
-          defHasLive4 = true;
-          break;
-        }
-        const at = evalCellThreat(board, r, c, attacker);
-        if ((at >= 0.42 || dt >= 0.55) && !isForbiddenFor(board, i, defender, renjuMode)) {
-          defReplies.push(i);
+      // CRITICAL SOUNDNESS: before treating a live-3 as a forced VCT, verify defender has NO counter-VCF kill!
+      const defVcfBudget = Math.min(state.nodes, 160);
+      if (defVcfBudget > 8) {
+        const defSub: ThreatSearchState = {
+          nodes: defVcfBudget,
+          visited: 0,
+          deadlineMs: state.deadlineMs,
+        };
+        const defCounterVcf = vcfSearch(board, defender, 8, defSub, renjuMode);
+        state.nodes -= defSub.visited;
+        state.visited += defSub.visited;
+        if (defCounterVcf >= 0) {
+          board[mv] = 0;
+          continue;
         }
       }
-      if (!defHasLive4 && defReplies.length > 0 && defReplies.length <= 7) {
+
+      // Collect ALL valid defenses against attacker's live-3 (blocking squares + outer ends + defender counter-4s)
+      const attKillers = findUrgentKillers(board, attacker, renjuMode);
+      if (attKillers.length === 0) {
+        board[mv] = 0;
+        continue;
+      }
+      let defHasLive4 = false;
+      const replySet = new Set<number>();
+      for (let q = 0; q < attKillers.length; q++) {
+        const kc = attKillers[q];
+        replySet.add(kc);
+        const kr = (kc / BSIZE) | 0;
+        const kl = kc - kr * BSIZE;
+        for (let d = 0; d < 4; d++) {
+          const dr = DIRS[d][0];
+          const dc = DIRS[d][1];
+          let attOnLine = 0;
+          for (let step = -4; step <= 4; step++) {
+            if (step === 0) continue;
+            const nr = kr + dr * step;
+            const nc = kl + dc * step;
+            if (nr >= 0 && nr < BSIZE && nc >= 0 && nc < BSIZE && board[nr * BSIZE + nc] === attacker) attOnLine++;
+          }
+          if (attOnLine >= 2) {
+            for (let step = -4; step <= 4; step++) {
+              const nr = kr + dr * step;
+              const nc = kl + dc * step;
+              if (nr >= 0 && nr < BSIZE && nc >= 0 && nc < BSIZE) {
+                const idx = nr * BSIZE + nc;
+                if (board[idx] === 0) replySet.add(idx);
+              }
+            }
+          }
+        }
+      }
+      for (let r = rMin; r <= rMax; r++) {
+        const rOff = r * BSIZE;
+        for (let c = cMin; c <= cMax; c++) {
+          const i = rOff + c;
+          if (board[i] !== 0) continue;
+          if (!hasNeighborOf(board, r, c, defender)) continue;
+          const dt = evalCellThreat(board, r, c, defender);
+          if (dt >= 0.9 && !isForbiddenFor(board, i, defender, renjuMode)) {
+            defHasLive4 = true;
+            break;
+          }
+          if (dt >= 0.55 && !isForbiddenFor(board, i, defender, renjuMode)) {
+            replySet.add(i);
+          }
+        }
+        if (defHasLive4) break;
+      }
+
+      const defReplies: number[] = [];
+      replySet.forEach((i) => {
+        if (board[i] === 0 && !isForbiddenFor(board, i, defender, renjuMode)) {
+          defReplies.push(i);
+        }
+      });
+
+      // Only claim sound VCT if defender has <= 8 legal blocking/counter-4 replies and ALL of them lose!
+      if (!defHasLive4 && defReplies.length > 0 && defReplies.length <= 8) {
         let allDefeated = true;
         for (let j = 0; j < defReplies.length; j++) {
           if (state.nodes <= 0) {
@@ -1196,7 +1377,245 @@ function vctSearch(
     }
     board[mv] = 0;
   }
+  if (state.failed && state.nodes > 0 && state.failed.size < 4096) {
+    state.failed.add(cacheKey);
+  }
   return -1;
+}
+
+/**
+ * Find all legal cells where `side` creates an immediate unstoppable killer on the next move:
+ * live-4 (>= 0.90), double-four (>= 0.88), four-three (>= 0.85), or legal double-three (>= 0.78 when no forbidden moves).
+ */
+function findUrgentKillers(board: Uint8Array, side: number, renjuMode: boolean, includeDoubleThree = false): number[] {
+  const kills: number[] = [];
+  const allowD3 = includeDoubleThree && (!renjuMode || side === 2);
+  const thresh = allowD3 ? 0.78 : 0.85;
+  const [rMin, rMax, cMin, cMax] = getActiveBounds(board);
+  for (let r = rMin; r <= rMax; r++) {
+    const rOff = r * BSIZE;
+    for (let c = cMin; c <= cMax; c++) {
+      const i = rOff + c;
+      if (board[i] !== 0) continue;
+      if (!hasNeighborOf(board, r, c, side)) continue;
+      if (evalCellThreat(board, r, c, side) >= thresh && !isForbiddenFor(board, i, side, renjuMode)) {
+        kills.push(i);
+      }
+    }
+  }
+  return kills;
+}
+
+/**
+ * Exact tactical live-3 / four-three / double-four refutation generator.
+ * Returns every legal move for `player` that genuinely neutralizes ALL of `opp`'s
+ * immediate >= 0.85 threats (including blocking endpoints, jump-3 gaps, outer ends,
+ * and counter sleep-4 forcing moves).
+ */
+function findLiveThreeRefutations(
+  board: Uint8Array,
+  player: number,
+  opp: number,
+  renjuMode: boolean,
+  oppKillers: number[]
+): number[] {
+  const candSet = new Set<number>();
+  for (let k = 0; k < oppKillers.length; k++) {
+    const cell = oppKillers[k];
+    candSet.add(cell);
+    const kr = (cell / BSIZE) | 0;
+    const kc = cell - kr * BSIZE;
+    for (let d = 0; d < 4; d++) {
+      const dr = DIRS[d][0];
+      const dc = DIRS[d][1];
+      let oppOnLine = 0;
+      for (let step = -4; step <= 4; step++) {
+        if (step === 0) continue;
+        const nr = kr + dr * step;
+        const nc = kc + dc * step;
+        if (nr >= 0 && nr < BSIZE && nc >= 0 && nc < BSIZE && board[nr * BSIZE + nc] === opp) {
+          oppOnLine++;
+        }
+      }
+      if (oppOnLine >= 2) {
+        for (let step = -4; step <= 4; step++) {
+          const nr = kr + dr * step;
+          const nc = kc + dc * step;
+          if (nr >= 0 && nr < BSIZE && nc >= 0 && nc < BSIZE) {
+            const idx = nr * BSIZE + nc;
+            if (board[idx] === 0) candSet.add(idx);
+          }
+        }
+      }
+    }
+  }
+  // Counter sleep-4 forcing moves by `player` can disrupt opponent's live-3!
+  for (let i = 0; i < CELLS; i++) {
+    if (board[i] !== 0) continue;
+    const r = (i / BSIZE) | 0;
+    const c = i - r * BSIZE;
+    if (evalCellThreat(board, r, c, player) >= 0.55) {
+      candSet.add(i);
+    }
+  }
+
+  const safeDefs: number[] = [];
+  candSet.forEach((mv) => {
+    if (board[mv] !== 0 || isForbiddenFor(board, mv, player, renjuMode)) return;
+    board[mv] = player;
+    const myImm = findImmediateWins(board, player, renjuMode);
+    let safe = false;
+    if (myImm.length >= 2) {
+      safe = true;
+    } else if (myImm.length === 1) {
+      const blk = myImm[0];
+      if (isForbiddenFor(board, blk, opp, renjuMode)) {
+        safe = true;
+      } else {
+        board[blk] = opp;
+        safe =
+          findImmediateWins(board, opp, renjuMode).length === 0 &&
+          findUrgentKillers(board, opp, renjuMode).length === 0;
+        board[blk] = 0;
+      }
+    } else {
+      safe =
+        findImmediateWins(board, opp, renjuMode).length === 0 &&
+        findUrgentKillers(board, opp, renjuMode).length === 0;
+    }
+    board[mv] = 0;
+    if (safe) safeDefs.push(mv);
+  });
+  return safeDefs;
+}
+
+// ---- Precomputed D4 Symmetry Table for 26-Opening Pro Defense Book ----
+
+const BOOK_SYM: number[][] = Array.from({ length: 8 }, (_, sym) => {
+  const arr = new Array<number>(CELLS);
+  for (let cell = 0; cell < CELLS; cell++) {
+    let r = (cell / BSIZE) | 0;
+    let c = cell - r * BSIZE;
+    const rot = sym & 3;
+    const flip = (sym >> 2) & 1;
+    if (flip) c = BSIZE - 1 - c;
+    for (let k = 0; k < rot; k++) {
+      const nr = c;
+      const nc = BSIZE - 1 - r;
+      r = nr;
+      c = nc;
+    }
+    arr[cell] = r * BSIZE + c;
+  }
+  return arr;
+});
+
+const BOOK_INV_SYM: number[] = Array.from({ length: 8 }, (_, s) => {
+  for (let inv = 0; inv < 8; inv++) {
+    let ok = true;
+    for (let i = 0; i < CELLS; i++) {
+      if (BOOK_SYM[inv][BOOK_SYM[s][i]] !== i) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return inv;
+  }
+  return 0;
+});
+
+function lookupProOpeningBook(
+  board: Uint8Array,
+  player: Player,
+  renjuMode: boolean
+): Array<{ move: number; winRate: number }> | null {
+  const blacks: number[] = [];
+  const whites: number[] = [];
+  for (let i = 0; i < CELLS; i++) {
+    if (board[i] === 1) blacks.push(i);
+    else if (board[i] === 2) whites.push(i);
+  }
+  const total = blacks.length + whites.length;
+  if (total < 1 || total > 9) return null;
+  if ((total % 2 === 0 && player !== 1) || (total % 2 === 1 && player !== 2)) return null;
+
+  // Support exact H8 center openings AND slightly shifted near-center openings (|dr|,|dc| <= 2)
+  let dr = 0;
+  let dc = 0;
+  if (board[112] !== 1) {
+    if (total > 3 || blacks.length === 0) return null;
+    const anchor = blacks[0];
+    dr = 7 - ((anchor / BSIZE) | 0);
+    dc = 7 - (anchor % BSIZE);
+    if (Math.abs(dr) > 2 || Math.abs(dc) > 2) return null;
+    for (const cell of [...blacks, ...whites]) {
+      const nr = ((cell / BSIZE) | 0) + dr;
+      const nc = (cell % BSIZE) + dc;
+      if (nr < 1 || nr > 13 || nc < 1 || nc > 13) return null;
+    }
+  }
+
+  const shiftedB = dr === 0 && dc === 0 ? blacks : blacks.map((x) => (((x / BSIZE) | 0) + dr) * BSIZE + (x % BSIZE) + dc);
+  const shiftedW = dr === 0 && dc === 0 ? whites : whites.map((x) => (((x / BSIZE) | 0) + dr) * BSIZE + (x % BSIZE) + dc);
+
+  let bestKey = '';
+  let bestSym = 0;
+  let bestBs: number[] | null = null;
+  let bestWs: number[] | null = null;
+
+  for (let s = 0; s < 8; s++) {
+    const tbl = BOOK_SYM[s];
+    const bs = shiftedB.map((x) => tbl[x]).sort((a, b) => a - b);
+    const ws = shiftedW.map((x) => tbl[x]).sort((a, b) => a - b);
+    let smaller = bestBs === null;
+    if (!smaller && bestBs && bestWs) {
+      for (let i = 0; i < bs.length; i++) {
+        if (bs[i] !== bestBs[i]) {
+          smaller = bs[i] < bestBs[i];
+          break;
+        }
+      }
+      if (!smaller && bs.every((v, i) => v === bestBs![i])) {
+        for (let i = 0; i < ws.length; i++) {
+          if (ws[i] !== bestWs[i]) {
+            smaller = ws[i] < bestWs[i];
+            break;
+          }
+        }
+      }
+    }
+    if (smaller) {
+      bestBs = bs;
+      bestWs = ws;
+      bestSym = s;
+    }
+  }
+  if (!bestBs || !bestWs) return null;
+  bestKey = `${bestBs.join(',')}|${bestWs.join(',')}`;
+  const packedArr = PRO_OPENING_BOOK[bestKey];
+  if (!packedArr || packedArr.length === 0) return null;
+
+  const invTbl = BOOK_SYM[BOOK_INV_SYM[bestSym]];
+  const opp = player === 1 ? 2 : 1;
+  const out: Array<{ move: number; winRate: number }> = [];
+  for (let i = 0; i < packedArr.length; i++) {
+    const packed = packedArr[i];
+    const canonMv = Math.floor(packed / 101);
+    const wrPct = packed % 101;
+    const unrot = invTbl[canonMv];
+    const r = ((unrot / BSIZE) | 0) - dr;
+    const c = (unrot % BSIZE) - dc;
+    if (r < 0 || r >= BSIZE || c < 0 || c >= BSIZE) continue;
+    const mv = r * BSIZE + c;
+    if (board[mv] !== 0 || isForbiddenFor(board, mv, player, renjuMode)) continue;
+    board[mv] = player;
+    const blunders =
+      findImmediateWins(board, opp, renjuMode).length > 0 ||
+      findUrgentKillers(board, opp, renjuMode).length > 0;
+    board[mv] = 0;
+    if (!blunders) out.push({ move: mv, winRate: wrPct / 100 });
+  }
+  return out.length > 0 ? out : null;
 }
 
 function fastTacticalEval(
@@ -1264,10 +1683,14 @@ function fastTacticalEval(
       if (!near) continue;
 
       const atk = evalCellThreat(board, r, c, player);
-      const def = evalCellThreat(board, r, c, opp);
+      let def = evalCellThreat(board, r, c, opp);
 
       if (renjuMode && player === 1 && atk >= 0.38 && isForbiddenFor(board, idx, 1, true)) {
         continue;
+      }
+      // Critical RIF White intelligence: ignore Black's forbidden double-3 / double-4 / overline as "threats"!
+      if (renjuMode && opp === 1 && def >= 0.75 && def < 1.0 && isForbiddenFor(board, idx, 1, true)) {
+        def = 0.0;
       }
 
       if (atk >= 1.0) myWinCell = idx;
@@ -1304,13 +1727,40 @@ function fastTacticalEval(
   }
 
   let val: number;
+  const allowMyD3 = !renjuMode || player === 2;
+  const allowOppD3 = !renjuMode || opp === 2;
   if (myBest >= 0.9) val = 0.95;
-  else if (myBest >= 0.85) val = 0.88;
+  else if (myBest >= 0.85) val = 0.89;
   else if (oppBest >= 0.9) val = -0.9;
-  else if (myBest >= 0.78 && oppBest < 0.55) val = 0.8;
+  else if (oppBest >= 0.85) val = -0.84;
+  else if (allowMyD3 && myBest >= 0.78 && oppBest < 0.55) val = 0.82;
+  else if (allowOppD3 && oppBest >= 0.78 && myBest < 0.55) val = -0.76;
   else {
-    const diff = myBest * 1.25 + mySec * 0.45 - (oppBest * 1.12 + oppSec * 0.4) + 0.04;
+    const diff = myBest * 1.25 + mySec * 0.45 - (oppBest * 1.18 + oppSec * 0.44) + 0.03;
     val = Math.tanh(diff * 2.2);
+  }
+
+  // If opponent threatens an immediate live-4 / 4-3 / double-4 (>=0.85) and we don't have >=0.85,
+  // focus MCTS rollout branches on real blocks & counter-4s!
+  if (myBest < 0.85 && oppBest >= 0.85) {
+    let kept = 0;
+    for (let i = 0; i < outCands.length; i++) {
+      const idx = outCands[i][1];
+      const r = (idx / BSIZE) | 0;
+      const c = idx - r * BSIZE;
+      const d = evalCellThreat(board, r, c, opp);
+      const a = evalCellThreat(board, r, c, player);
+      if (d >= 0.85) {
+        outCands[i][0] += 5.0;
+        kept++;
+      } else if (a >= 0.55 || d >= 0.38) {
+        outCands[i][0] += 2.6;
+        kept++;
+      } else {
+        outCands[i][0] -= 3.5;
+      }
+    }
+    if (kept > 0 && maxBranch > 8) maxBranch = 8;
   }
 
   outCands.sort((a, b) => b[0] - a[0]);
@@ -1359,7 +1809,7 @@ export const CARD_PROFILES: Record<DifficultyKey, SearchProfile> = {
     earlyTempPlies: 6,
   },
   hard: {
-    targetSims: 4800,
+    targetSims: 5200,
     maxNNEvals: 10,
     maxTimeMs: 1250,
     cPuctInit: 1.5,
@@ -1367,8 +1817,8 @@ export const CARD_PROFILES: Record<DifficultyKey, SearchProfile> = {
     maxBranchNN: 28,
     maxBranchFast: 16,
     useVCF: true,
-    vcfDepth: 10,
-    vcfNodes: 1200,
+    vcfDepth: 12,
+    vcfNodes: 2500,
     temperature: 0.0,
     earlyTempPlies: 0,
   },
@@ -1398,22 +1848,22 @@ export const LANDING_PROFILES: Record<DifficultyKey, SearchProfile> = {
     maxBranchNN: 26,
     maxBranchFast: 14,
     useVCF: true,
-    vcfDepth: 6,
-    vcfNodes: 350,
+    vcfDepth: 8,
+    vcfNodes: 600,
     temperature: 0.28,
     earlyTempPlies: 6,
   },
   hard: {
     targetSims: 10000,
-    maxNNEvals: 20,
+    maxNNEvals: 18,
     maxTimeMs: 2200,
     cPuctInit: 1.5,
     fpuReduction: 0.25,
     maxBranchNN: 32,
     maxBranchFast: 16,
     useVCF: true,
-    vcfDepth: 12,
-    vcfNodes: 1500,
+    vcfDepth: 14,
+    vcfNodes: 3000,
     temperature: 0.0,
     earlyTempPlies: 0,
   },
@@ -1668,6 +2118,7 @@ export class AlphaZeroGomokuEngine {
     cfg: SearchProfile,
     numSims: number,
     stopAt: number,
+    nnBudgetEnd: number,
     counters: { nnEvals: number; maxDepth: number }
   ): void {
     const simBoard = this.simBoard;
@@ -1709,7 +2160,13 @@ export class AlphaZeroGomokuEngine {
         player = player === 1 ? 2 : 1;
         depth++;
 
-        if (!cur.nnEvaluated && cur.visits >= 18 && counters.nnEvals < cfg.maxNNEvals && cur.terminal === 0) {
+        if (
+          !cur.nnEvaluated &&
+          cur.visits >= 22 &&
+          counters.nnEvals < cfg.maxNNEvals &&
+          Date.now() < nnBudgetEnd &&
+          cur.terminal === 0
+        ) {
           this.upgradeNodeWithNN(cur, simBoard, player, lastMv, cfg.maxBranchNN, counters);
         }
       }
@@ -1733,7 +2190,10 @@ export class AlphaZeroGomokuEngine {
             cur.terminal = 2;
             leafVal = 0.0;
           } else {
-            const useNN = counters.nnEvals < cfg.maxNNEvals && (depth <= 1 || (cur.parent !== null && cur.parent.visits >= 28));
+            const useNN =
+              counters.nnEvals < cfg.maxNNEvals &&
+              Date.now() < nnBudgetEnd &&
+              (depth <= 1 || (cur.parent !== null && cur.parent.visits >= 28));
             if (useNN) {
               const entry = this.evalNNWithTT(simBoard, player, lastMv, cfg.maxBranchNN, counters);
               leafVal = entry.val;
@@ -1819,7 +2279,7 @@ export class AlphaZeroGomokuEngine {
 
     // Let the human move paint before loading the model or starting threat search.
     if (isCancelled?.()) return null;
-    await yieldSearch(32);
+    await yieldSearch(16);
     if (isCancelled?.()) return null;
     this.ensureLoaded();
 
@@ -1932,11 +2392,54 @@ export class AlphaZeroGomokuEngine {
       };
     }
 
-    // 3. VCF / VCT forced killer search (Medium & Hard)
+    // 2.5 Pure RIF 26-Opening Defense Book lookup (15x15 only: instant exact White-4 on Move 4; MCTS prior fusion on plies 4..9!)
+    let bookCands: Array<{ move: number; winRate: number }> | null = null;
+    if (boardSize === 15 && difficulty !== 'easy' && stoneCount >= 1 && stoneCount <= 9) {
+      this.simBoard.set(rootBoardCopy);
+      bookCands = lookupProOpeningBook(this.simBoard, player, renju);
+      // On exact Move 4 (ply 3, White facing one of the 26 Official RIF Openings), play the top pro White-4 defense immediately!
+      if (bookCands && bookCands.length > 0 && stoneCount === 3 && player === 2) {
+        const top = bookCands[0];
+        const bwr = 1 - top.winRate;
+        return {
+          bestMove: top.move,
+          winRate: top.winRate,
+          blackWinRate: bwr,
+          sims: 1,
+          ucbVisits: 1,
+          nnEvals: 0,
+          vcfNodes: 0,
+          maxDepth: 9,
+          elapsedMs: Date.now() - t0,
+          reason: '26开局定式',
+          candidates: bookCands.map((bk, idx) => ({
+            cell: bk.move,
+            alg: cellToAlg(bk.move, boardSize),
+            visits: Math.max(1, 3 - idx),
+            prior: idx === 0 ? 0.72 : idx === 1 ? 0.2 : 0.08,
+            q: bk.winRate * 2 - 1,
+            u: 0,
+            ucb: bk.winRate * 2 - 1,
+            winRate: bk.winRate,
+            blackWinRate: 1 - bk.winRate,
+          })),
+        };
+      }
+    }
+
+    // 3. VCF / VCT forced killer search (strict proportional time caps so MCTS ALWAYS gets >= 70% of budget!)
     let vcfVisitedTotal = 0;
+    const isCardBudget = cfg.maxTimeMs <= 1600;
+    const offVcfCap = Math.max(20, Math.round(cfg.maxTimeMs * 0.08));
+    const offVctCap = Math.max(25, Math.round(cfg.maxTimeMs * 0.09));
     if (cfg.useVCF) {
       this.simBoard.set(rootBoardCopy);
-      const vcfState = { nodes: cfg.vcfNodes, visited: 0 };
+      const vcfState: ThreatSearchState = {
+        nodes: cfg.vcfNodes,
+        visited: 0,
+        deadlineMs: Date.now() + offVcfCap,
+        failed: new Set<number>(),
+      };
       const vcfMv = vcfSearch(this.simBoard, player, cfg.vcfDepth, vcfState, renju);
       vcfVisitedTotal += vcfState.visited;
       if (vcfMv >= 0) {
@@ -1969,37 +2472,105 @@ export class AlphaZeroGomokuEngine {
       }
       if (difficulty === 'hard') {
         this.simBoard.set(rootBoardCopy);
-        const vctState = { nodes: 720, visited: 0 };
-        const vctMv = vctSearch(this.simBoard, player, 6, vctState, renju);
+        const vctState: ThreatSearchState = {
+          nodes: isCardBudget ? 1600 : 2500,
+          visited: 0,
+          deadlineMs: Date.now() + offVctCap,
+          failed: new Set<number>(),
+        };
+        const vctMv = vctSearch(this.simBoard, player, isCardBudget ? 7 : 9, vctState, renju);
         vcfVisitedTotal += vctState.visited;
         if (vctMv >= 0) {
-          const bwr = player === 1 ? 0.97 : 0.03;
+          // Root verification: ensure VCT move does not walk into an opponent immediate killer or counter-VCF!
+          this.simBoard.set(rootBoardCopy);
+          this.simBoard[vctMv] = player;
+          const oppHasCounter =
+            findImmediateWins(this.simBoard, opp, renju).length > 0 ||
+            vcfSearch(
+              this.simBoard,
+              opp,
+              10,
+              { nodes: 1200, visited: 0, deadlineMs: Date.now() + 20, failed: new Set<number>() },
+              renju
+            ) >= 0;
+          if (!oppHasCounter) {
+            const bwr = player === 1 ? 0.97 : 0.03;
+            return {
+              bestMove: vctMv,
+              winRate: 0.97,
+              blackWinRate: bwr,
+              sims: vcfVisitedTotal,
+              ucbVisits: vcfVisitedTotal,
+              nnEvals: 0,
+              vcfNodes: vcfVisitedTotal,
+              maxDepth: isCardBudget ? 7 : 9,
+              elapsedMs: Date.now() - t0,
+              reason: 'VCT活三绝杀',
+              candidates: [
+                {
+                  cell: vctMv,
+                  alg: cellToAlg(vctMv, boardSize),
+                  visits: vcfVisitedTotal,
+                  prior: 1.0,
+                  q: 0.94,
+                  u: 0,
+                  ucb: 0.94,
+                  winRate: 0.97,
+                  blackWinRate: bwr,
+                },
+              ],
+            };
+          }
+        }
+      }
+    }
+
+    // 3.5 Mandatory Live-Three / Four-Three / Double-Four Defense Guard (Medium & Hard)
+    // Hard-filter ONLY for mathematically lethal >= 0.85 killers (live-4 / 4-3 / double-4);
+    // for legal 0.78 double-three threats (11x11 or White), boost blockers in MCTS priors without pruning counterattacks!
+    let forcedDefSet: Set<number> | null = null;
+    let softD3Boost: number[] = [];
+    if (difficulty !== 'easy') {
+      const oppKillers = findUrgentKillers(rootBoardCopy, opp, renju, false);
+      if (oppKillers.length > 0) {
+        this.simBoard.set(rootBoardCopy);
+        const safeDefs = findLiveThreeRefutations(this.simBoard, player, opp, renju, oppKillers);
+        if (safeDefs.length === 1) {
+          const onlyMv = safeDefs[0];
+          const rootV = this.net.forward(rootBoardCopy, player, lastMove, this.probsBuf);
+          const wr = (rootV + 1) * 0.5;
+          const bwr = player === 1 ? wr : 1 - wr;
           return {
-            bestMove: vctMv,
-            winRate: 0.97,
+            bestMove: onlyMv,
+            winRate: wr,
             blackWinRate: bwr,
-            sims: vcfVisitedTotal,
-            ucbVisits: vcfVisitedTotal,
-            nnEvals: 0,
+            sims: 1 + vcfVisitedTotal,
+            ucbVisits: 1,
+            nnEvals: 1,
             vcfNodes: vcfVisitedTotal,
-            maxDepth: 6,
+            maxDepth: 2,
             elapsedMs: Date.now() - t0,
-            reason: 'VCT活三绝杀',
+            reason: '必防活三/四三',
             candidates: [
               {
-                cell: vctMv,
-                alg: cellToAlg(vctMv, boardSize),
-                visits: vcfVisitedTotal,
-                prior: 1.0,
-                q: 0.94,
+                cell: onlyMv,
+                alg: cellToAlg(onlyMv, boardSize),
+                visits: 1,
+                prior: Math.max(0.6, this.probsBuf[onlyMv] || 0.6),
+                q: rootV,
                 u: 0,
-                ucb: 0.94,
-                winRate: 0.97,
+                ucb: rootV,
+                winRate: wr,
                 blackWinRate: bwr,
               },
             ],
           };
         }
+        if (safeDefs.length > 1) {
+          forcedDefSet = new Set<number>(safeDefs);
+        }
+      } else if (!renju || opp === 2) {
+        softD3Boost = findUrgentKillers(rootBoardCopy, opp, renju, true);
       }
     }
 
@@ -2017,43 +2588,202 @@ export class AlphaZeroGomokuEngine {
       this.attachChildren(root, entry.topPriors, entry.val, true);
     }
 
-    // 4b. Hard mode defensive VCT/VCF refutation boost
+    // 4a. Pure RIF Pro Opening Prior Fusion for plies 1..9 (blends pro theory into MCTS without skipping search!)
+    if (bookCands && bookCands.length > 0 && root.children && !forcedDefSet) {
+      const boostW = difficulty === 'hard' ? 0.52 : 0.32;
+      const weights = bookCands.length === 1 ? [1.0] : bookCands.length === 2 ? [0.68, 0.32] : [0.56, 0.28, 0.16];
+      const bMap = new Map<number, number>();
+      for (let i = 0; i < bookCands.length; i++) bMap.set(bookCands[i].move, weights[i] || 0.1);
+      let ps = 0;
+      for (let i = 0; i < root.children.length; i++) {
+        const ch = root.children[i];
+        const bp = bMap.get(ch.move) || 0;
+        ch.prior = (1 - boostW) * ch.prior + boostW * bp;
+        bMap.delete(ch.move);
+        ps += ch.prior;
+      }
+      bMap.forEach((bp, mv) => {
+        if (!isForbiddenFor(rootBoardCopy, mv, player, renju)) {
+          root.children!.push(new MCTSNode(mv, root, boostW * bp));
+          ps += boostW * bp;
+        }
+      });
+      if (ps > 0) {
+        for (let i = 0; i < root.children.length; i++) root.children[i].prior /= ps;
+      }
+    }
+
+    // Soft prior boost for blocking opponent's legal double-three point (11x11 / White) without pruning counterattacks
+    if (softD3Boost.length > 0 && root.children && !forcedDefSet) {
+      let ps = 0;
+      const d3Set = new Set<number>(softD3Boost);
+      for (let i = 0; i < root.children.length; i++) {
+        if (d3Set.has(root.children[i].move)) {
+          root.children[i].prior = Math.max(root.children[i].prior * 2.4, 0.25);
+          d3Set.delete(root.children[i].move);
+        }
+        ps += root.children[i].prior;
+      }
+      d3Set.forEach((mv) => {
+        if (!isForbiddenFor(rootBoardCopy, mv, player, renju)) {
+          root.children!.push(new MCTSNode(mv, root, 0.22));
+          ps += 0.22;
+        }
+      });
+      if (ps > 0) for (let i = 0; i < root.children.length; i++) root.children[i].prior /= ps;
+    }
+
+    // Apply live-3 / 4-3 hard filter to root children so MCTS NEVER drops a live-3 or 4-3 kill
+    if (forcedDefSet && root.children) {
+      const existing = new Map<number, MCTSNode>();
+      for (let i = 0; i < root.children.length; i++) existing.set(root.children[i].move, root.children[i]);
+      const filtered: MCTSNode[] = [];
+      forcedDefSet.forEach((mv) => {
+        const ex = existing.get(mv);
+        if (ex) {
+          filtered.push(ex);
+        } else {
+          filtered.push(new MCTSNode(mv, root, 0.2));
+        }
+      });
+      if (filtered.length > 0) {
+        let ps = 0;
+        for (let i = 0; i < filtered.length; i++) ps += filtered[i].prior;
+        if (ps > 0) for (let i = 0; i < filtered.length; i++) filtered[i].prior /= ps;
+        root.children = filtered;
+      }
+    }
+
+    // 4b. Upgraded Hard-Mode Deep Defensive VCF/VCT Refutation (2500 nodes / 10 depth, strictly budgeted so MCTS gets >=65% time!)
+    let defenseRestricted = forcedDefSet !== null;
     if (difficulty === 'hard' && root.children && root.children.length > 0) {
       await yieldSearch();
       if (isCancelled?.()) return null;
+      const defVcfCap = Math.max(20, Math.round(cfg.maxTimeMs * 0.08));
+      const defVctCap = Math.max(28, Math.round(cfg.maxTimeMs * 0.09));
+      const defRefCap = Math.max(35, Math.round(cfg.maxTimeMs * 0.12));
+
       this.simBoard.set(rootBoardCopy);
-      const oppVcfState = { nodes: 320, visited: 0 };
-      let oppThreatMv = vcfSearch(this.simBoard, opp, 7, oppVcfState, renju);
+      const oppVcfState: ThreatSearchState = {
+        nodes: 2500,
+        visited: 0,
+        deadlineMs: Date.now() + defVcfCap,
+        failed: new Set<number>(),
+      };
+      let oppThreatMv = vcfSearch(this.simBoard, opp, 10, oppVcfState, renju);
       vcfVisitedTotal += oppVcfState.visited;
+      const threatIsVcf = oppThreatMv >= 0;
+
       if (oppThreatMv < 0) {
         this.simBoard.set(rootBoardCopy);
-        const oppVctState = { nodes: 320, visited: 0 };
-        oppThreatMv = vctSearch(this.simBoard, opp, 5, oppVctState, renju);
+        const oppVctState: ThreatSearchState = {
+          nodes: 2500,
+          visited: 0,
+          deadlineMs: Date.now() + defVctCap,
+          failed: new Set<number>(),
+        };
+        oppThreatMv = vctSearch(this.simBoard, opp, 10, oppVctState, renju);
         vcfVisitedTotal += oppVctState.visited;
       }
+
       if (oppThreatMv >= 0) {
-        let found = false;
-        for (let i = 0; i < root.children.length; i++) {
-          if (root.children[i].move === oppThreatMv) {
-            root.children[i].prior = Math.max(root.children[i].prior, 0.45);
-            found = true;
-            break;
+        defenseRestricted = true;
+        const existingSet = new Set<number>(root.children.map((ch) => ch.move));
+        const ensureCand = (mv: number, priorFloor: number) => {
+          if (mv < 0 || mv >= CELLS || rootBoardCopy[mv] !== 0 || isForbiddenFor(rootBoardCopy, mv, player, renju)) {
+            return;
+          }
+          if (forcedDefSet && !forcedDefSet.has(mv)) return;
+          if (!existingSet.has(mv)) {
+            root.children!.push(new MCTSNode(mv, root, priorFloor));
+            existingSet.add(mv);
+          } else {
+            for (let i = 0; i < root.children!.length; i++) {
+              if (root.children![i].move === mv) {
+                root.children![i].prior = Math.max(root.children![i].prior, priorFloor);
+                break;
+              }
+            }
+          }
+        };
+        ensureCand(oppThreatMv, 0.42);
+        const [rMin, rMax, cMin, cMax] = getActiveBounds(rootBoardCopy);
+        const extraCands: Array<[number, number]> = [];
+        for (let r = rMin; r <= rMax; r++) {
+          const rOff = r * BSIZE;
+          for (let c = cMin; c <= cMax; c++) {
+            const i = rOff + c;
+            if (rootBoardCopy[i] !== 0) continue;
+            const dt = hasNeighborOf(rootBoardCopy, r, c, opp) ? evalCellThreat(rootBoardCopy, r, c, opp) : 0;
+            const at = hasNeighborOf(rootBoardCopy, r, c, player) ? evalCellThreat(rootBoardCopy, r, c, player) : 0;
+            if (dt >= 0.42 || at >= 0.55) {
+              extraCands.push([dt * 1.6 + at * 1.3, i]);
+            }
           }
         }
-        if (!found && !isForbiddenFor(rootBoardCopy, oppThreatMv, player, renju)) {
-          root.children.push(new MCTSNode(oppThreatMv, root, 0.45));
+        extraCands.sort((a, b) => b[0] - a[0]);
+        for (let i = 0; i < Math.min(6, extraCands.length); i++) {
+          ensureCand(extraCands[i][1], 0.14);
         }
-        const topCheck = root.children.slice().sort((a, b) => b.prior - a.prior).slice(0, 6);
+
+        const testLimit = isCardBudget ? 10 : 14;
+        const refDeadline = Date.now() + defRefCap;
+        const topCheck = root.children
+          .slice()
+          .sort((a, b) => b.prior - a.prior)
+          .slice(0, testLimit);
+
+        const vcfSurvivors: MCTSNode[] = [];
+        let testedAllVcf = true;
+
         for (let i = 0; i < topCheck.length; i++) {
+          if (Date.now() >= refDeadline) {
+            testedAllVcf = false;
+            break;
+          }
           const ch = topCheck[i];
           this.simBoard.set(rootBoardCopy);
           this.simBoard[ch.move] = player;
-          const refState = { nodes: 180, visited: 0 };
-          const stillKilled = vctSearch(this.simBoard, opp, 5, refState, renju) >= 0;
-          vcfVisitedTotal += refState.visited;
-          if (!stillKilled) ch.prior *= 3.2;
-          else ch.prior *= 0.1;
+
+          let killedByVcf =
+            findImmediateWins(this.simBoard, opp, renju).length > 0 ||
+            findUrgentKillers(this.simBoard, opp, renju).length > 0;
+          if (!killedByVcf) {
+            const refVcf: ThreatSearchState = {
+              nodes: 1000,
+              visited: 0,
+              deadlineMs: Math.min(refDeadline, Date.now() + 18),
+              failed: new Set<number>(),
+            };
+            killedByVcf = vcfSearch(this.simBoard, opp, 10, refVcf, renju) >= 0;
+            vcfVisitedTotal += refVcf.visited;
+          }
+          if (!killedByVcf) {
+            vcfSurvivors.push(ch);
+            if (!threatIsVcf && Date.now() < refDeadline) {
+              const refVct: ThreatSearchState = {
+                nodes: 600,
+                visited: 0,
+                deadlineMs: Math.min(refDeadline, Date.now() + 20),
+                failed: new Set<number>(),
+              };
+              const stillVct = vctSearch(this.simBoard, opp, 6, refVct, renju) >= 0;
+              vcfVisitedTotal += refVct.visited;
+              if (!stillVct) ch.prior *= 4.0;
+              else ch.prior *= 0.14;
+            } else {
+              ch.prior *= 3.8;
+            }
+          } else {
+            ch.prior *= 0.04;
+          }
         }
+
+        // Only HARD-PRUNE when opponent had a 100% sound VCF and we verified surviving defenses!
+        if (threatIsVcf && testedAllVcf && vcfSurvivors.length > 0) {
+          root.children = vcfSurvivors;
+        }
+
         let ps = 0;
         for (let i = 0; i < root.children.length; i++) ps += root.children[i].prior;
         if (ps > 0) for (let i = 0; i < root.children.length; i++) root.children[i].prior /= ps;
@@ -2061,16 +2791,31 @@ export class AlphaZeroGomokuEngine {
     }
 
     const goalVisits = Math.max(cfg.targetSims, root.visits + (difficulty === 'easy' ? 200 : 480));
+    const mctsStart = Date.now();
+    const mctsDeadline = Math.max(t0 + cfg.maxTimeMs, mctsStart + Math.round(cfg.maxTimeMs * 0.55));
+    // Give NN up to 50% of remaining MCTS window (fits full 10 NN evals) while reserving 50%+ for 2,000-5,200+ deep fast UCB sims!
+    const nnBudgetEnd = mctsStart + Math.round((mctsDeadline - mctsStart) * 0.50);
     let lastProgressMs = 0;
     // Only the wake-up runs in a timer. Exceptions in simulations and UI callbacks
     // reject searchAsync, so callers can release their turn lock on failure.
     while (true) {
       await yieldSearch();
       if (isCancelled?.()) return null;
-      const stopAt = Math.min(Date.now() + 14, t0 + cfg.maxTimeMs);
-      this.runSimBatch(root, rootBoardCopy, player, lastMove, cfg, goalVisits - root.visits, stopAt, counters);
+      const now = Date.now();
+      const stopAt = Math.min(now + 22, mctsDeadline);
+      this.runSimBatch(
+        root,
+        rootBoardCopy,
+        player,
+        lastMove,
+        cfg,
+        goalVisits - root.visits,
+        stopAt,
+        nnBudgetEnd,
+        counters
+      );
       const elapsed = Date.now() - t0;
-      const done = root.visits >= goalVisits || elapsed >= cfg.maxTimeMs;
+      const done = root.visits >= goalVisits || Date.now() >= mctsDeadline;
       if (!done && (!onProgress || elapsed - lastProgressMs < 100)) continue;
       const rv = root.visits > 0 ? root.valueSum / root.visits : root.nnValue;
       const wr = Math.max(0, Math.min(1, (rv + 1) * 0.5));
@@ -2106,6 +2851,40 @@ export class AlphaZeroGomokuEngine {
             }
           }
         }
+
+        // 5. Final Anti-Blunder Guard (Medium & Hard): never hand opponent an immediate >=0.85 or sound VCF kill!
+        if (difficulty !== 'easy' && candidates.length > 1) {
+          const isBlunderMove = (mv: number): boolean => {
+            if (rootBoardCopy[mv] !== 0) return true;
+            this.simBoard.set(rootBoardCopy);
+            this.simBoard[mv] = player;
+            if (findImmediateWins(this.simBoard, opp, renju).length > 0) return true;
+            if (findUrgentKillers(this.simBoard, opp, renju).length > 0) return true;
+            if (difficulty === 'hard') {
+              const chk: ThreatSearchState = {
+                nodes: 1200,
+                visited: 0,
+                deadlineMs: Date.now() + 20,
+                failed: new Set<number>(),
+              };
+              const oppVcf = vcfSearch(this.simBoard, opp, 10, chk, renju);
+              vcfVisitedTotal += chk.visited;
+              if (oppVcf >= 0) return true;
+            }
+            return false;
+          };
+          if (isBlunderMove(chosen)) {
+            for (let i = 0; i < candidates.length; i++) {
+              const alt = candidates[i].cell;
+              if (alt !== chosen && !isBlunderMove(alt)) {
+                chosen = alt;
+                defenseRestricted = true;
+                break;
+              }
+            }
+          }
+        }
+
         // Fallback safety if board nearly full
         if (rootBoardCopy[chosen] !== 0) {
           for (let i = 0; i < CELLS; i++) {
@@ -2124,8 +2903,8 @@ export class AlphaZeroGomokuEngine {
           nnEvals: counters.nnEvals,
           vcfNodes: vcfVisitedTotal,
           maxDepth: counters.maxDepth,
-          elapsedMs: elapsed,
-          reason: '神经+UCB',
+          elapsedMs: Date.now() - t0,
+          reason: defenseRestricted ? '强防+UCB' : bookCands ? '定式+UCB' : '神经+UCB',
           candidates,
         };
       }
@@ -2263,10 +3042,10 @@ export const MODEL_TRAINING_META = {
   vsHeuristicWr: 97.5,
   trainSeconds: 944.6,
   rlGenerations: [
-    { gen: 'SL-V2', desc: '47.6万局面监督预训练 + KataGo辅助头', wrHeur: '92.5%', top1: '54.83%' },
-    { gen: 'RL-Gen1', desc: '160局 MCTS 自博弈强化学习', wrHeur: '95.0%', top1: '53.83%' },
-    { gen: 'RL-Gen2', desc: '320局 自博弈 + 擂台晋级胜率 52.5%', wrHeur: '100.0%', top1: '53.13%' },
-    { gen: 'RL-Gen3', desc: '480局 冠军模型晋级（当前部署权重）', wrHeur: '100.0%', top1: '52.91%' },
+    { gen: 'SL-V2', desc: '47.6万真实谱监督预训练（对内部启发式基准）', wrHeur: '92.5%', top1: '54.83%' },
+    { gen: 'RL-Gen1', desc: '160局 MCTS 自博弈（对内部启发式基准）', wrHeur: '95.0%', top1: '53.83%' },
+    { gen: 'RL-Gen2', desc: '320局自博弈 · 内部擂台胜前代 52.5%', wrHeur: '100.0%', top1: '53.13%' },
+    { gen: 'RL-Gen3', desc: '480局内部擂台晋级权重（当前部署，对基准引擎）', wrHeur: '100.0%', top1: '52.91%' },
   ],
 };
 

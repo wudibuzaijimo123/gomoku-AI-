@@ -283,7 +283,20 @@ export default function Index() {
         setBoard(afterBoard);
         setHistory(afterHistory);
         setBlackWinRate(res.blackWinRate);
-        setSimsInfo(`${res.sims}推演`);
+        const simTag =
+          res.reason === '必防冲四' ||
+          res.reason === '必防活三/四三' ||
+          res.reason === '五连绝杀' ||
+          res.reason === '天元开局'
+            ? res.reason
+            : res.reason === '26开局定式'
+              ? '定式防线'
+              : res.reason === 'VCF连冲算杀'
+                ? 'VCF算杀'
+                : res.reason === 'VCT活三绝杀'
+                  ? 'VCT绝杀'
+                  : `${res.sims}推演`;
+        setSimsInfo(simTag);
         queueSfx('white');
 
         if (checkWinAt(afterBoard, aiCell, 2, renjuActive)) {
